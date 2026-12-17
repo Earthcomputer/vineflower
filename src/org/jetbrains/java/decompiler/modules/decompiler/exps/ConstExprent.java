@@ -18,6 +18,10 @@ import org.jetbrains.java.decompiler.util.TextUtil;
 
 import java.util.*;
 import java.util.function.Function;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 public class ConstExprent extends Exprent {
   private static final Map<Integer, String> CHAR_ESCAPES = new HashMap<>();
@@ -193,7 +197,7 @@ public class ConstExprent extends Exprent {
 
   @Override
   public Exprent copy() {
-    return new ConstExprent(constType, value, bytecode, wasCondy);
+    return markCopy(new ConstExprent(constType, value, bytecode, wasCondy));
   }
 
   @Override
@@ -209,6 +213,34 @@ public class ConstExprent extends Exprent {
   @Override
   public List<Exprent> getAllExprents(List<Exprent> list) {
     return list;
+  }
+
+
+  @Override
+  public DebugText toDebugJava(DecompilePhase phase) {
+    DebugText text = DebugText.forExprent(this);
+
+    if (value == null) {
+      if (constType.type == CodeType.NULL) {
+        text.text("null");
+      } else {
+        // A type literal, used for casts and instanceof
+        text.text(DebugJava.typeName(constType));
+        text.inlay(InlayKind.META, "type");
+      }
+    } else if (value instanceof String str) {
+      text.text("\"" + convertStringToJava(str, true) + "\"");
+      if (!VarType.VARTYPE_STRING.equals(constType)) {
+        text.inlay(InlayKind.TYPE, DebugJava.typeName(constType));
+      }
+    } else {
+      text.text(String.valueOf(value));
+      // The written form of numeric constants depends on the constant type
+      text.inlay(InlayKind.TYPE, DebugJava.typeName(constType));
+      text.inlayIf(boolPermitted && constType.type != CodeType.BOOLEAN && value instanceof Integer i && (i == 0 || i == 1), InlayKind.FLAG, "boolPermitted");
+    }
+    text.inlayIf(wasCondy, InlayKind.FLAG, "condy");
+    return text;
   }
 
   @Override

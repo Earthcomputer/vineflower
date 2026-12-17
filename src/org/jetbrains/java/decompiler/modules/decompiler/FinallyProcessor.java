@@ -8,6 +8,9 @@ import org.jetbrains.java.decompiler.code.cfg.BasicBlock;
 import org.jetbrains.java.decompiler.code.cfg.ControlFlowGraph;
 import org.jetbrains.java.decompiler.code.cfg.ExceptionRangeCFG;
 import org.jetbrains.java.decompiler.main.DecompilerContext;
+import org.jetbrains.java.decompiler.main.rels.DecompileRecord;
+import org.jetbrains.java.decompiler.util.debug.DebugCause;
+import org.jetbrains.java.decompiler.util.debug.DecompileStageListener;
 import org.jetbrains.java.decompiler.main.collectors.CounterContainer;
 import org.jetbrains.java.decompiler.main.extern.IFernflowerPreferences;
 import org.jetbrains.java.decompiler.modules.code.DeadCodeHelper;
@@ -58,6 +61,27 @@ public class FinallyProcessor {
     this.varProcessor = varProc;
   }
 
+  // A step of finally processing, for the decompilation animation
+  private void substep(Statement stat, String name) {
+    DecompileRecord.substep(this.varProcessor.getMethod(), stat, name);
+  }
+
+  private void substep(Statement stat, String name, List<DecompileStageListener.Mark> causes) {
+    DecompileRecord.substep(this.varProcessor.getMethod(), stat, name, causes);
+  }
+
+  // The lines of the given blocks, as they are shown during structuring
+  private static List<String> blockKeys(Collection<BasicBlock> blocks) {
+    List<String> keys = new ArrayList<>();
+    for (BasicBlock block : blocks) {
+      keys.add(DebugCause.blockOpen(block));
+      for (int i = 0; i < block.size(); i++) {
+        keys.add(DebugCause.instruction(block.getInstruction(i)));
+      }
+    }
+    return keys;
+  }
+
   public boolean iterateGraph(StructClass cl, StructMethod mt, RootStatement root, ControlFlowGraph graph) {
     this.ssuversions = null;
     BytecodeVersion bytecodeVersion = mt.getBytecodeVersion();
@@ -102,6 +126,7 @@ public class FinallyProcessor {
               // Add the semaphore variable to the list so we can create a comment in the output
               this.varProcessor.getSyntheticSemaphores().add(varIndex);
               insertSemaphore(graph, getAllBasicBlocks(fin.getFirst()), head, handler, varIndex, inf, bytecodeVersion);
+              substep(fin, "Could not match the copies: add a semaphore variable instead");
 
               this.finallyBlocks.put(handler, varIndex);
 
@@ -113,6 +138,7 @@ public class FinallyProcessor {
             DeadCodeHelper.removeDeadBlocks(graph); // e.g. multiple return blocks after a nested finally
             DeadCodeHelper.removeEmptyBlocks(graph);
             DeadCodeHelper.mergeBasicBlocks(graph);
+            substep(fin, "Remove the blocks left empty, and merge blocks");
           }
 
           return true;
@@ -531,6 +557,7 @@ public class FinallyProcessor {
     if (finallytype == FinallyType.EMPTY) {
       // empty finally
       removeExceptionInstructionsEx(first, 3, finallytype);
+      substep(fstat, "Empty finally: remove its instructions");
 
       if (mapLast.containsKey(first)) {
         graph.getFinallyExits().add(first);
@@ -578,7 +605,11 @@ public class FinallyProcessor {
 
     // delete areas
     for (Area area : lstAreas) {
+      List<DecompileStageListener.Mark> causes = !DecompileRecord.isRecording(this.varProcessor.getMethod()) ? List.of() : List.of(
+        DebugCause.mark("The code of the finally block", blockKeys(catchBlocks)),
+        DebugCause.mark("The same code, copied by javac to where the try or catch block ends", blockKeys(area.sample)));
       deleteArea(graph, area);
+      substep(fstat, "Remove a copy of the finally code, inlined by javac", causes);
     }
 
     // INFO: empty basic blocks may remain in the graph!
@@ -588,10 +619,12 @@ public class FinallyProcessor {
       if (entry.getValue() == ExitType.IMPLICIT_EXIT) {
         removeExceptionInstructionsEx(last, 2, finallytype);
         graph.getFinallyExits().add(last);
+        substep(fstat, "Remove rethrowing the exception at the end of the finally");
       }
     }
 
     removeExceptionInstructionsEx(fstat.getHandler().getBasichead().getBlock(), 1, finallytype);
+    substep(fstat, "Remove storing the exception at the start of the finally");
 
     return true;
   }

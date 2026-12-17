@@ -10,6 +10,10 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
 import java.util.Objects;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 public class AssertExprent extends Exprent {
 
@@ -30,7 +34,23 @@ public class AssertExprent extends Exprent {
 
   @Override
   public Exprent copy() {
-    return new AssertExprent(new ArrayList<>(parameters));
+    return markCopy(new AssertExprent(new ArrayList<>(parameters)));
+  }
+
+
+  @Override
+  public DebugText toDebugJava(DecompilePhase phase) {
+    DebugText text = DebugText.forExprent(this);
+    text.text("assert ");
+    if (parameters.isEmpty() || parameters.get(0) == null) {
+      text.text("<null condition>");
+    } else {
+      text.expr(parameters.get(0), phase);
+    }
+    if (parameters.size() > 1) {
+      text.text(" : ").expr(parameters.get(1), phase);
+    }
+    return text;
   }
 
   @Override

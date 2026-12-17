@@ -38,6 +38,10 @@ import java.util.*;
 import java.util.function.BiFunction;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 public class InvocationExprent extends Exprent {
   public enum InvocationType {
@@ -682,7 +686,56 @@ public class InvocationExprent extends Exprent {
 
   @Override
   public Exprent copy() {
-    return new InvocationExprent(this);
+    return markCopy(new InvocationExprent(this));
+  }
+
+
+  @Override
+  public DebugText toDebugJava(DecompilePhase phase) {
+    DebugText text = DebugText.forExprent(this);
+
+    if (isStatic) {
+      text.text(DebugJava.simpleClassName(classname)).text(".");
+    } else if (instance != null) {
+      boolean parens = instance instanceof FunctionExprent || instance instanceof AssignmentExprent;
+      text.text(parens ? "(" : "").expr(instance, phase).text(parens ? ")." : ".");
+    }
+    // Constructor invocations owned by a new exprent have no instance
+
+    text.text(name);
+    text.text("(").exprs(lstParameters, ", ", phase).text(")");
+
+    if (functype == Type.INIT && instance != null) {
+      // Constructor calls on an instance (this/super calls) are written based on the owner class
+      text.inlay(InlayKind.META, DebugJava.simpleClassName(classname));
+    }
+
+    if (invocationType != InvocationType.VIRTUAL && invocationType != InvocationType.STATIC) {
+      text.inlay(InlayKind.META, invocationType.name().toLowerCase(java.util.Locale.ROOT));
+    }
+    if (invocationType == InvocationType.DYNAMIC || invocationType == InvocationType.CONSTANT_DYNAMIC) {
+      if (bootstrapMethod != null) {
+        text.inlay(InlayKind.META, "bsm " + DebugJava.simpleClassName(bootstrapMethod.classname) + "." + bootstrapMethod.elementname);
+      }
+      if (bootstrapArguments != null && !bootstrapArguments.isEmpty()) {
+        text.inlay(InlayKind.META, bootstrapArguments.size() + " bsm args");
+      }
+    }
+    if (!genericArgs.isEmpty()) {
+      StringBuilder sb = new StringBuilder("<");
+      for (int i = 0; i < genericArgs.size(); i++) {
+        sb.append(i > 0 ? ", " : "").append(DebugJava.typeName(genericArgs.get(i)));
+      }
+      text.inlay(InlayKind.TYPE, sb.append('>').toString());
+    }
+    text.inlayIf(boxing.forceBoxing, InlayKind.FLAG, "forceBoxing");
+    text.inlayIf(boxing.forceUnboxing, InlayKind.FLAG, "forceUnboxing");
+    text.inlayIf(boxing.keepCast, InlayKind.FLAG, "keepCast");
+    text.inlayIf(!canIgnoreBoxing, InlayKind.FLAG, "noIgnoreBoxing");
+    text.inlayIf(isSyntheticNullCheck, InlayKind.FLAG, "syntheticNullCheck");
+    text.inlayIf(forceGenericQualfication, InlayKind.FLAG, "forceGenericQualification");
+    text.inlayIf(wasLazyCondy, InlayKind.FLAG, "lazyCondy");
+    return text;
   }
 
   @Override

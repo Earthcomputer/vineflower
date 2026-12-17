@@ -1,10 +1,14 @@
 package org.jetbrains.java.decompiler.modules.decompiler.decompose;
 
+import org.jetbrains.java.decompiler.main.rels.DecompileRecord;
+import org.jetbrains.java.decompiler.util.debug.DebugCause;
+import org.jetbrains.java.decompiler.util.debug.DecompileStageListener;
 import org.jetbrains.java.decompiler.modules.decompiler.stats.Statement;
 import org.jetbrains.java.decompiler.struct.StructMethod;
 import org.jetbrains.java.decompiler.util.DotExporter;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 class DomTracer {
@@ -15,6 +19,8 @@ class DomTracer {
   private final StructMethod structMethod;
   private String string = "";
   private int counter = 0;
+  // Whether intermediate states are reported to the decompile record, for debug output
+  boolean substeps = false;
 
   DomTracer(String filePrefix, StructMethod structMethod) {
     this.filePrefix = filePrefix;
@@ -73,6 +79,24 @@ class DomTracer {
       props.put(st, "fillcolor=" + DotExporter.BG_DOM_NEWSTAT_CHILDREN + ",style=filled");
     }
     this.add(stat, s, props);
+  }
+
+  /**
+   * Reports an intermediate state of statement building to the decompile record (see {@link DecompileRecord#substep}).
+   */
+  void substep(Statement stat, String name) {
+    if (substeps) {
+      DecompileRecord.substep(this.structMethod, stat, name);
+    }
+  }
+
+  /**
+   * Like {@link #substep(Statement, String)}, with what the transformation was based on (see {@link DebugCause}).
+   */
+  void substep(Statement stat, String name, List<DecompileStageListener.Mark> causes) {
+    if (substeps) {
+      DecompileRecord.substep(this.structMethod, stat, name, causes);
+    }
   }
 
   @Override

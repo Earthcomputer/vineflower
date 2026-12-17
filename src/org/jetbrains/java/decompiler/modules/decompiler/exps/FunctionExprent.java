@@ -25,6 +25,10 @@ import org.jetbrains.java.decompiler.util.collections.ListStack;
 import org.jetbrains.java.decompiler.util.collections.SFormsFastMapDirect;
 
 import java.util.*;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 public class FunctionExprent extends Exprent {
 
@@ -506,7 +510,7 @@ public class FunctionExprent extends Exprent {
     FunctionExprent func = new FunctionExprent(funcType, lst, bytecode);
     func.setImplicitType(implicitType);
 
-    return func;
+    return markCopy(func);
   }
 
   @Override
@@ -526,6 +530,86 @@ public class FunctionExprent extends Exprent {
         lstOperands.set(i, newExpr);
       }
     }
+  }
+
+
+  @Override
+  public DebugText toDebugJava(DecompilePhase phase) {
+    DebugText text = DebugText.forExprent(this);
+    List<Exprent> ops = lstOperands;
+
+    switch (funcType) {
+      case IPP, IMM -> debugOperand(text, ops, 0, phase).text(funcType.operator);
+      case PPI, MMI -> debugOperand(text.text(funcType.operator), ops, 0, phase);
+      case BIT_NOT, BOOL_NOT, NEG -> debugOperand(text.text(funcType.operator), ops, 0, phase);
+      case I2L, I2F, I2D, L2I, L2F, L2D, F2I, F2L, F2D, D2I, D2L, D2F, I2B, I2C, I2S ->
+        debugOperand(text.text("(" + DebugJava.typeName(funcType.castType) + ")"), ops, 0, phase);
+      case CAST -> {
+        text.text("(");
+        debugOperand(text, ops, 1, phase);
+        text.text(")");
+        debugOperand(text, ops, 0, phase);
+        text.inlayIf(!needsCast, InlayKind.FLAG, "noCast");
+      }
+      case INSTANCEOF -> {
+        debugOperand(text, ops, 0, phase).text(" instanceof ");
+        debugOperand(text, ops, 1, phase);
+        if (ops.size() > 2) {
+          debugOperand(text.text(" "), ops, 2, phase);
+        }
+      }
+      case ARRAY_LENGTH -> debugOperand(text, ops, 0, phase).text(".length");
+      case TERNARY -> {
+        debugOperand(text, ops, 0, phase).text(" ? ");
+        debugOperand(text, ops, 1, phase).text(" : ");
+        debugOperand(text, ops, 2, phase);
+      }
+      case LCMP, FCMPL, FCMPG, DCMPL, DCMPG, OTHER -> {
+        text.text(funcType.operator).text("(");
+        for (int i = 0; i < ops.size(); i++) {
+          if (i > 0) {
+            text.text(", ");
+          }
+          text.expr(ops.get(i), phase);
+        }
+        text.text(")");
+      }
+      default -> {
+        if (funcType.arity == 2 && ops.size() == 2 && funcType.operator != null) {
+          debugOperand(text, ops, 0, phase).text(" " + funcType.operator + " ");
+          debugOperand(text, ops, 1, phase);
+        } else {
+          text.text(funcType.name()).text("(");
+          for (int i = 0; i < ops.size(); i++) {
+            if (i > 0) {
+              text.text(", ");
+            }
+            text.expr(ops.get(i), phase);
+          }
+          text.text(")");
+        }
+      }
+    }
+
+    text.inlayIf(implicitType != null, InlayKind.TYPE, "implicit " + DebugJava.typeName(implicitType));
+    return text;
+  }
+
+  // Operands that are themselves operations are always parenthesized, so that the tree structure is unambiguous
+  private static DebugText debugOperand(DebugText text, List<Exprent> ops, int index, DecompilePhase phase) {
+    if (index >= ops.size()) {
+      return text.text("<missing>");
+    }
+    Exprent op = ops.get(index);
+    boolean parens = op instanceof FunctionExprent || op instanceof AssignmentExprent;
+    if (parens) {
+      text.text("(");
+    }
+    text.expr(op, phase);
+    if (parens) {
+      text.text(")");
+    }
+    return text;
   }
 
   @Override

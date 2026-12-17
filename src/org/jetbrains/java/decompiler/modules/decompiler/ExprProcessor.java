@@ -1,6 +1,7 @@
 // Copyright 2000-2018 JetBrains s.r.o. Use of this source code is governed by the Apache 2.0 license that can be found in the LICENSE file.
 package org.jetbrains.java.decompiler.modules.decompiler;
 
+import org.jetbrains.annotations.Nullable;
 import org.jetbrains.java.decompiler.api.Decompiler;
 import org.jetbrains.java.decompiler.api.plugin.LanguageSpec;
 import org.jetbrains.java.decompiler.api.plugin.StatementWriter;
@@ -12,6 +13,10 @@ import org.jetbrains.java.decompiler.code.cfg.BasicBlock;
 import org.jetbrains.java.decompiler.main.DecompilerContext;
 import org.jetbrains.java.decompiler.main.plugins.PluginContext;
 import org.jetbrains.java.decompiler.main.rels.ClassWrapper;
+import org.jetbrains.java.decompiler.main.rels.DecompileRecord;
+import org.jetbrains.java.decompiler.struct.StructMethod;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DecompileStageListener;
 import org.jetbrains.java.decompiler.modules.decompiler.flow.DirectEdgeType;
 import org.jetbrains.java.decompiler.struct.gen.CodeType;
 import org.jetbrains.java.decompiler.util.collections.ListStack;
@@ -102,10 +107,24 @@ public class ExprProcessor implements CodeConstants {
 
   private final MethodDescriptor methodDescriptor;
   private final VarProcessor varProcessor;
+  // Whether each instruction is recorded as a substep, when the method is being recorded
+  private boolean instructionSubsteps = false;
+  private boolean recordSubsteps = false;
+  // While recording: the blocks waiting to be processed, and the stacks they start with
+  private @Nullable ListStack<DirectNode> debugQueue;
+  private @Nullable Map<DirectNode, PrimitiveExprsList> debugData;
 
   public ExprProcessor(MethodDescriptor md, VarProcessor varProc) {
     methodDescriptor = md;
     varProcessor = varProc;
+  }
+
+  /**
+   * Records the intermediate states of expression building for the decompilation animation, when the method is being
+   * recorded. Only for the main expression building of a method (not for statements built again later).
+   */
+  public void setRecordSubsteps(boolean recordSubsteps) {
+    this.recordSubsteps = recordSubsteps;
   }
 
   public void processStatement(RootStatement root, StructClass cl) {
@@ -120,7 +139,15 @@ public class ExprProcessor implements CodeConstants {
 
     Map<DirectNode, PrimitiveExprsList> mapData = new HashMap<>();
 
+    StructMethod mt = varProcessor.getMethod();
+    boolean recording = recordSubsteps && DecompileRecord.isRecording(mt);
+    instructionSubsteps = recording;
+
     ListStack<DirectNode> stack = new ListStack<>();
+    if (recording) {
+      debugQueue = stack;
+      debugData = mapData;
+    }
 
     stack.push(dgraph.first);
     mapData.put(dgraph.first, new PrimitiveExprsList());
@@ -140,19 +167,56 @@ public class ExprProcessor implements CodeConstants {
       if (block != null) {
         processBlock(block, data, cl);
         block.setExprents(data.getLstExprents());
+        if (recording) {
+          ListStack<Exprent> left = data.getStack();
+          DecompileRecord.substep(mt, block, "End of block", "stack", () -> stackItems(left));
+        }
       }
 
       // TODO: is this copying the stack into catch and finally blocks? It shouldn't do that.
+      boolean queuedStack = false;
       for (var cd : node.getSuccessors(DirectEdgeType.REGULAR)) {
         DirectNode nd = cd.getDestination();
         if (!mapData.containsKey(nd)) {
           mapData.put(nd, copyVarExprents(data.copyStack()));
           stack.add(nd);
+          queuedStack |= !data.getStack().isEmpty();
         }
+      }
+      if (recording && queuedStack) {
+        // The stack left by the block is copied for each successor, which starts with it
+        DecompileRecord.substep(mt, root, "Stack passed to successors", "stack", () -> stackItems(new ListStack<>()));
       }
     }
 
+    debugQueue = null;
+    debugData = null;
     initStatementExprents(root);
+  }
+
+  /**
+   * The expression stack (top first), then the stacks that blocks waiting to be processed start with, for the
+   * decompilation animation.
+   */
+  private List<DecompileStageListener.MemoryItem> stackItems(ListStack<Exprent> stack) {
+    List<DecompileStageListener.MemoryItem> res = new ArrayList<>();
+    for (int i = stack.size() - 1; i >= 0; i--) {
+      res.add(new DecompileStageListener.MemoryItem("[" + i + "]", stack.get(i)));
+    }
+    if (debugQueue != null && debugData != null) {
+      for (DirectNode node : debugQueue) {
+        PrimitiveExprsList data = debugData.get(node);
+        if (data == null) {
+          continue;
+        }
+        String name = node.block != null ? "B" + node.block.id : node.statement != null ? "#" + node.statement.id : node.id;
+        ListStack<Exprent> waiting = data.getStack();
+        for (int i = waiting.size() - 1; i >= 0; i--) {
+          res.add(new DecompileStageListener.MemoryItem(name + "[" + i + "]", waiting.get(i)));
+        }
+      }
+    }
+    return res;
   }
 
   private static PrimitiveExprsList copyVarExprents(PrimitiveExprsList data) {
@@ -608,6 +672,12 @@ public class ExprProcessor implements CodeConstants {
           }
           stack.pop();
           break;
+      }
+
+      if (instructionSubsteps) {
+        stat.setDebugProgress(exprlist, i + 1);
+        DecompileRecord.substep(varProcessor.getMethod(), stat, DebugJava.instruction(instr), "stack", () -> stackItems(stack));
+        stat.setDebugProgress(null, 0);
       }
     }
   }

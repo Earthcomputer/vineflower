@@ -15,6 +15,10 @@ import org.jetbrains.java.decompiler.util.TextBuffer;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 public final class BasicBlockStatement extends Statement {
 
@@ -24,6 +28,10 @@ public final class BasicBlockStatement extends Statement {
 
   private final BasicBlock block;
   private boolean removableMonitorexit;
+  // While expressions are built (for the decompilation animation only): the expressions built so far, and the index of
+  // the next instruction to process
+  private @Nullable List<Exprent> debugBuiltExprents;
+  private int debugNextInstruction;
 
   // *****************************************************************************
   // constructors
@@ -54,6 +62,15 @@ public final class BasicBlockStatement extends Statement {
     buildMonitorFlags();
   }
 
+  /**
+   * Shows the block as partially converted to expressions in the decompilation animation, or as before when
+   * {@code built} is null.
+   */
+  public void setDebugProgress(@Nullable List<Exprent> built, int nextInstruction) {
+    this.debugBuiltExprents = built;
+    this.debugNextInstruction = nextInstruction;
+  }
+
   @Override
   public void markMonitorexitDead() {
     InstructionSequence seq = this.getBlock().getSeq();
@@ -76,6 +93,49 @@ public final class BasicBlockStatement extends Statement {
   // *****************************************************************************
   // public methods
   // *****************************************************************************
+
+
+  @Override
+  protected void appendDebugBody(DebugText text, DecompilePhase phase) {
+    DebugJava.label(text, this);
+    if (exprents == null && debugBuiltExprents != null) {
+      // Expressions are being built: the expressions so far, then the instructions left
+      DebugJava.blockOpen(text, block);
+      DebugJava.headerInlays(text, this, phase);
+      text.nl();
+      text.exprLines(debugBuiltExprents, phase, 1);
+      List<Instruction> rest = new ArrayList<>();
+      for (int i = debugNextInstruction; i < block.getSeq().length(); i++) {
+        rest.add(block.getSeq().getInstr(i));
+      }
+      text.list(DebugJava.instructionNodes(rest, false), "", "", true, 1);
+      DebugJava.blockClose(text, block);
+      text.nl();
+    } else if (exprents == null || phase == DecompilePhase.STRUCTURING) {
+      // Expressions have not been built yet, show the raw instructions. The braces and instructions are keyed by the
+      // basic block and the instruction offsets, the same as in the control flow graph. While statements are built,
+      // the expressions are only ever temporary (finally processing builds them to analyse the code, then builds the
+      // statements again from the graph), so the instructions are shown, as they are in the graph.
+      DebugJava.blockOpen(text, block);
+      DebugJava.headerInlays(text, this, phase);
+      // A block that was removed from the graph (e.g. a copy of the code of a finally), before the statements are built
+      // again
+      boolean removed = phase == DecompilePhase.STRUCTURING && block.isRemovedFromGraph();
+      text.inlayIf(removed, InlayKind.FLAG, "removed from graph");
+      text.nl();
+      text.list(DebugJava.instructionNodes(removed ? List.of() : block.getSeq(), false), "", "", true, 1);
+      DebugJava.blockClose(text, block);
+      text.nl();
+    } else {
+      DebugJava.headerInlays(text, this, phase);
+      text.inlayIf(removableMonitorexit, InlayKind.FLAG, "removableMonitorexit");
+      if (exprents.isEmpty()) {
+        text.ensureNl();
+      } else {
+        text.exprLines(exprents, phase, 0);
+      }
+    }
+  }
 
   @Override
   public TextBuffer toJava(int indent) {
@@ -102,7 +162,7 @@ public final class BasicBlockStatement extends Statement {
 
     newblock.setSeq(seq);
 
-    return new BasicBlockStatement(newblock);
+    return markCopy(new BasicBlockStatement(newblock));
   }
 
   // TODO: cache this?

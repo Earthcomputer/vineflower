@@ -7,6 +7,9 @@ import org.jetbrains.java.decompiler.code.cfg.BasicBlock;
 import org.jetbrains.java.decompiler.code.cfg.ControlFlowGraph;
 import org.jetbrains.java.decompiler.code.cfg.ExceptionRangeCFG;
 import org.jetbrains.java.decompiler.main.DecompilerContext;
+import org.jetbrains.java.decompiler.main.rels.DecompileRecord;
+import org.jetbrains.java.decompiler.util.debug.DebugCause;
+import org.jetbrains.java.decompiler.util.debug.DecompileStageListener;
 import org.jetbrains.java.decompiler.main.extern.IFernflowerLogger;
 import org.jetbrains.java.decompiler.main.extern.IFernflowerPreferences;
 import org.jetbrains.java.decompiler.modules.decompiler.ValidationHelper;
@@ -36,6 +39,13 @@ public final class ExceptionDeobfuscator {
   }
 
   public static void restorePopRanges(ControlFlowGraph graph) {
+    restorePopRanges(graph, null);
+  }
+
+  /**
+   * Like {@link #restorePopRanges(ControlFlowGraph)}, recording each change as a substep of the given record.
+   */
+  public static void restorePopRanges(ControlFlowGraph graph, @Nullable DecompileRecord record) {
 
     List<Range> lstRanges = new ArrayList<>();
 
@@ -135,6 +145,9 @@ public final class ExceptionDeobfuscator {
 
                     newblock.addSuccessorException(range_super.handler);
                     range_super.rangeCFG.getProtectedRange().add(newblock);
+                    if (record != null) {
+                      record.graphSubstep(newblock == handler ? "Protect the handler's pop" : "Split off the handler's pop, and protect it", graph);
+                    }
 
                     handler = range.rangeCFG.getHandler();
                     seq = handler.getSeq();
@@ -149,6 +162,14 @@ public final class ExceptionDeobfuscator {
   }
 
   public static void insertEmptyExceptionHandlerBlocks(ControlFlowGraph graph) {
+    insertEmptyExceptionHandlerBlocks(graph, null);
+  }
+
+  /**
+   * Like {@link #insertEmptyExceptionHandlerBlocks(ControlFlowGraph)}, recording each inserted block as a substep of
+   * the given record.
+   */
+  public static void insertEmptyExceptionHandlerBlocks(ControlFlowGraph graph, @Nullable DecompileRecord record) {
 
     Set<BasicBlock> setVisited = new HashSet<>();
 
@@ -160,6 +181,8 @@ public final class ExceptionDeobfuscator {
       }
       setVisited.add(handler);
 
+      List<DecompileStageListener.Mark> causes = record == null ? List.of() : DebugCause.marks(
+        "A handler: every exception edge into it will go to a new block in front of it", DebugCause.blockAndEdgesInto(graph, handler));
       BasicBlock emptyblock = new BasicBlock(++graph.last_id);
       graph.getBlocks().addWithKey(emptyblock, emptyblock.id);
 
@@ -185,6 +208,9 @@ public final class ExceptionDeobfuscator {
       emptyblock.addSuccessor(handler);
       if (graph.getFirst() == handler) {
         graph.setFirst(emptyblock);
+      }
+      if (record != null) {
+        record.graphSubstep("Insert an empty block before handler B" + handler.id, graph, causes);
       }
     }
   }
@@ -215,6 +241,13 @@ public final class ExceptionDeobfuscator {
   }
 
   public static void removeCircularRanges(final ControlFlowGraph graph) {
+    removeCircularRanges(graph, null);
+  }
+
+  /**
+   * Like {@link #removeCircularRanges(ControlFlowGraph)}, recording each change as a substep of the given record.
+   */
+  public static void removeCircularRanges(final ControlFlowGraph graph, @Nullable DecompileRecord record) {
 
     GenericDominatorEngine engine = new GenericDominatorEngine(new IGraph() {
       @Override
@@ -238,6 +271,8 @@ public final class ExceptionDeobfuscator {
       List<BasicBlock> rangeList = range.getProtectedRange();
 
       if (rangeList.contains(handler)) {  // TODO: better removing strategy
+        List<DecompileStageListener.Mark> causes = record == null ? List.of() : DebugCause.marks(
+          "A try range that protects its own handler", List.of(DebugCause.range(range), DebugCause.exceptionEdge(graph, handler, handler)));
 
         List<BasicBlock> lstRemBlocks = getReachableBlocksRestricted(range.getHandler(), range, engine);
 
@@ -250,6 +285,9 @@ public final class ExceptionDeobfuscator {
 
         if (rangeList.isEmpty()) {
           lstRanges.remove(i);
+        }
+        if (record != null) {
+          record.graphSubstep("Unprotect the blocks the handler B" + handler.id + " runs", graph, causes);
         }
       }
     }

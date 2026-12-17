@@ -32,6 +32,10 @@ import org.jetbrains.java.decompiler.util.collections.ListStack;
 import org.jetbrains.java.decompiler.util.TextBuffer;
 
 import java.util.*;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 public class NewExprent extends Exprent {
   private InvocationExprent constructor;
@@ -314,12 +318,59 @@ public class NewExprent extends Exprent {
     ret.setDirectArrayInit(directArrayInit);
     ret.setAnonymous(anonymous);
     ret.setEnumConst(enumConst);
-    return ret;
+    return markCopy(ret);
   }
 
   @Override
   public int getPrecedence() {
     return 1; // precedence of new
+  }
+
+
+  @Override
+  public DebugText toDebugJava(DecompilePhase phase) {
+    DebugText text = DebugText.forExprent(this);
+
+    if (newType.arrayDim > 0) {
+      VarType elem = newType.resizeArrayDim(0);
+      if (!lstArrayElements.isEmpty() || directArrayInit) {
+        if (!directArrayInit) {
+          text.text("new ").text(DebugJava.typeName(newType));
+        }
+        text.text("{").exprs(lstArrayElements, ", ", phase).text("}");
+        text.inlayIf(directArrayInit, InlayKind.FLAG, "directInit");
+      } else {
+        text.text("new ").text(DebugJava.typeName(elem));
+        for (int i = 0; i < newType.arrayDim; i++) {
+          text.text("[");
+          if (i < lstDims.size()) {
+            text.expr(lstDims.get(i), phase);
+          }
+          text.text("]");
+        }
+      }
+    } else {
+      text.text("new ").text(DebugJava.typeName(newType)).text(" ");
+      if (constructor != null) {
+        text.expr(constructor, phase);
+      } else {
+        text.text("<noconstructor>");
+      }
+    }
+
+    text.inlayIf(anonymous, InlayKind.META, "anonymous");
+    text.inlayIf(lambda, InlayKind.META, "lambda");
+    text.inlayIf(methodReference, InlayKind.META, "methodReference");
+    text.inlayIf(enumConst, InlayKind.FLAG, "enumConst");
+    text.inlayIf(isVarArgParam, InlayKind.FLAG, "varArgParam");
+    if (!genericArgs.isEmpty()) {
+      StringBuilder sb = new StringBuilder("<");
+      for (int i = 0; i < genericArgs.size(); i++) {
+        sb.append(i > 0 ? ", " : "").append(DebugJava.typeName(genericArgs.get(i)));
+      }
+      text.inlay(InlayKind.TYPE, sb.append('>').toString());
+    }
+    return text;
   }
 
   @Override

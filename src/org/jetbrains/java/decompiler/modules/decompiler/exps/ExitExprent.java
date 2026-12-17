@@ -19,6 +19,10 @@ import org.jetbrains.java.decompiler.util.TextBuffer;
 
 import java.util.BitSet;
 import java.util.List;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 public class ExitExprent extends Exprent {
   public enum Type {
@@ -44,7 +48,7 @@ public class ExitExprent extends Exprent {
 
   @Override
   public Exprent copy() {
-    return new ExitExprent(exitType, value == null ? null : value.copy(), retType, bytecode, methodDescriptor);
+    return markCopy(new ExitExprent(exitType, value == null ? null : value.copy(), retType, bytecode, methodDescriptor));
   }
 
   @Override
@@ -65,6 +69,20 @@ public class ExitExprent extends Exprent {
       lst.add(value);
     }
     return lst;
+  }
+
+
+  @Override
+  public DebugText toDebugJava(DecompilePhase phase) {
+    DebugText text = DebugText.forExprent(this);
+    text.text(exitType == Type.RETURN ? "return" : "throw");
+    if (value != null) {
+      text.text(" ").expr(value, phase);
+    }
+    if (exitType == Type.RETURN && retType != null && retType.type != CodeType.VOID) {
+      text.inlay(InlayKind.TYPE, DebugJava.typeName(retType));
+    }
+    return text;
   }
 
   @Override

@@ -9,6 +9,10 @@ import org.jetbrains.java.decompiler.util.TextBuffer;
 
 import java.util.Arrays;
 import java.util.List;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 
 public class SequenceStatement extends Statement {
@@ -88,6 +92,24 @@ public class SequenceStatement extends Statement {
     return null;
   }
 
+
+  @Override
+  protected void appendDebugBody(DebugText text, DecompilePhase phase) {
+    int indent = 0;
+    if (isLabeled()) {
+      text.text("label" + id + ": {");
+      indent = 1;
+    }
+    DebugJava.headerInlays(text, this, phase);
+    if (indent > 0) {
+      text.nl();
+    }
+    text.stats(stats, phase, indent);
+    if (indent > 0) {
+      text.text("}").nl();
+    }
+  }
+
   @Override
   public TextBuffer toJava(int indent) {
     TextBuffer buf = new TextBuffer();
@@ -125,6 +147,6 @@ public class SequenceStatement extends Statement {
 
   @Override
   public Statement getSimpleCopy() {
-    return new SequenceStatement();
+    return markCopy(new SequenceStatement());
   }
 }

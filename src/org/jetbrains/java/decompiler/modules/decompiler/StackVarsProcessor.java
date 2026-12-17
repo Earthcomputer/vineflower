@@ -1,10 +1,12 @@
 // Copyright 2000-2017 JetBrains s.r.o. Use of this source code is governed by the Apache 2.0 license that can be found in the LICENSE file.
 package org.jetbrains.java.decompiler.modules.decompiler;
 
+import org.jetbrains.annotations.Nullable;
 import org.jetbrains.java.decompiler.code.CodeConstants;
 import org.jetbrains.java.decompiler.main.ClassesProcessor.ClassNode;
 import org.jetbrains.java.decompiler.main.DecompilerContext;
 import org.jetbrains.java.decompiler.main.extern.IFernflowerPreferences;
+import org.jetbrains.java.decompiler.main.rels.DecompileRecord;
 import org.jetbrains.java.decompiler.modules.decompiler.exps.*;
 import org.jetbrains.java.decompiler.modules.decompiler.flow.DirectEdge;
 import org.jetbrains.java.decompiler.modules.decompiler.flow.DirectEdgeType;
@@ -31,6 +33,7 @@ import org.jetbrains.java.decompiler.util.DotExporter;
 import org.jetbrains.java.decompiler.util.collections.FastSparseSetFactory.FastSparseSet;
 import org.jetbrains.java.decompiler.util.InterpreterUtil;
 import org.jetbrains.java.decompiler.util.collections.SFormsFastMapDirect;
+import org.jetbrains.java.decompiler.util.debug.DecompileStageListener;
 
 import java.util.*;
 import java.util.Map.Entry;
@@ -56,6 +59,7 @@ public class StackVarsProcessor {
       while (SimplifyExprentsHelper.simplifyStackVarsStatement(root, setReorderedIfs, ssa, cl, first) || PPandMMHelper.inlinePPIandMMIIf(root)) {
         ValidationHelper.validateStatement(root);
         found = true;
+        DecompileRecord.substep(mt, root, "Simplify stack expressions");
       }
 
       setVersionsToNull(root);
@@ -71,7 +75,7 @@ public class StackVarsProcessor {
         ValidationHelper.validateStatement(root);
       }
 
-      if (iterateStatements(root, ssau, options)) {
+      if (iterateStatements(root, ssau, options, mt)) {
         ValidationHelper.validateStatement(root);
         found = true;
       }
@@ -88,7 +92,7 @@ public class StackVarsProcessor {
     ssau.splitVariables(root, mt);
     ValidationHelper.validateStatement(root);
 
-    iterateStatements(root, ssau, options);
+    iterateStatements(root, ssau, options, mt);
 
     setVersionsToNull(root);
   }
@@ -119,7 +123,7 @@ public class StackVarsProcessor {
     }
   }
 
-  private static boolean iterateStatements(RootStatement root, SSAUConstructorSparseEx ssa, StackSimplifyOptions options) {
+  private static boolean iterateStatements(RootStatement root, SSAUConstructorSparseEx ssa, StackSimplifyOptions options, StructMethod mt) {
     FlattenStatementsHelper flatthelper = new FlattenStatementsHelper();
     DirectGraph dgraph = flatthelper.buildDirectGraph(root);
 
@@ -189,7 +193,12 @@ public class StackVarsProcessor {
             boolean simplifyAcrossStack = stackStage == 1;
 
             // {newIndex, changed}
-            iterateExprent(lst, nd.statement, lvts, index, next, mapVarValues, ssa, simplifyAcrossStack, ret, options);
+            Map<VarVersionPair, Exprent> values = mapVarValues;
+            // Recorded once stored values have been put in place, before the result is stored or inlined in turn
+            Runnable usedValues = DecompileRecord.isRecording(mt)
+              ? () -> DecompileRecord.substep(mt, root, "Use stored values", "values to inline", () -> pendingValues(values, stackMaps))
+              : null;
+            iterateExprent(lst, nd.statement, lvts, index, next, mapVarValues, ssa, simplifyAcrossStack, ret, options, usedValues);
 
             // If index is specified, set to that
             if (ret[0] >= 0) {
@@ -202,6 +211,9 @@ public class StackVarsProcessor {
             // Mark if we changed
             boolean changed = ret[1] == 1;
             res |= changed;
+            if (changed) {
+              DecompileRecord.substep(mt, root, "Inline stack variable", "values to inline", () -> pendingValues(values, stackMaps));
+            }
 
             // We only want to simplify across stack bounds if we were not able to change *anything*
             if (changed) {
@@ -247,6 +259,27 @@ public class StackVarsProcessor {
       return 0;
     });
 
+    return res;
+  }
+
+  /**
+   * The values waiting to be inlined into the uses of variables, for the decompilation animation: those of the current
+   * path, and those of the paths waiting to be processed.
+   */
+  private static List<DecompileStageListener.MemoryItem> pendingValues(Map<VarVersionPair, Exprent> values, List<Map<VarVersionPair, Exprent>> queued) {
+    Map<VarVersionPair, Set<Exprent>> all = new TreeMap<>(Comparator.comparingInt((VarVersionPair p) -> p.var).thenComparingInt(p -> p.version));
+    List<Map<VarVersionPair, Exprent>> maps = new ArrayList<>();
+    maps.add(values);
+    maps.addAll(queued);
+    for (Map<VarVersionPair, Exprent> map : maps) {
+      map.forEach((pair, value) -> all.computeIfAbsent(pair, k -> Collections.newSetFromMap(new IdentityHashMap<>())).add(value));
+    }
+    List<DecompileStageListener.MemoryItem> res = new ArrayList<>();
+    all.forEach((pair, exprs) -> {
+      for (Exprent expr : exprs) {
+        res.add(new DecompileStageListener.MemoryItem("var" + pair.var + "_" + pair.version, expr, true));
+      }
+    });
     return res;
   }
 
@@ -310,7 +343,8 @@ public class StackVarsProcessor {
                                       SSAUConstructorSparseEx ssau,
                                       boolean simplifyAcrossStack,
                                       int[] ret,
-                                      StackSimplifyOptions options) {
+                                      StackSimplifyOptions options,
+                                      @Nullable Runnable usedValues) {
     Exprent exprent = lstExprents.get(index);
 
     int changed = 0;
@@ -339,6 +373,10 @@ public class StackVarsProcessor {
           break;
         }
       }
+    }
+
+    if (changed == 1 && usedValues != null) {
+      usedValues.run();
     }
 
     // Var can be found on high levels with the right hand side of foreach loops, try to replace those

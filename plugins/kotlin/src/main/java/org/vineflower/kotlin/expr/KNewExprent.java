@@ -298,7 +298,7 @@ public class KNewExprent extends NewExprent implements KExprent {
 
   @Override
   public Exprent copy() {
-    return new KNewExprent((NewExprent) super.copy());
+    return markCopy(new KNewExprent((NewExprent) super.copy()));
   }
 
   public void setInAnnotation(boolean inAnnotation) {

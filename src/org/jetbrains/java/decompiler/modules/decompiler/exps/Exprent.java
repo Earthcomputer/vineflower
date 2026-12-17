@@ -21,6 +21,8 @@ import org.jetbrains.java.decompiler.struct.match.IMatchable;
 import org.jetbrains.java.decompiler.struct.match.MatchEngine;
 import org.jetbrains.java.decompiler.struct.match.MatchNode;
 import org.jetbrains.java.decompiler.util.TextBuffer;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
 
 import java.util.*;
 
@@ -58,6 +60,11 @@ public abstract class Exprent implements IMatchable {
   public final Type type;
   public final int id;
   public BitSet bytecode = null;  // offsets of bytecode instructions decompiled to this exprent
+  // ids of the exprents this exprent was (transitively) copied from, nearest first. Used for debug output only.
+  private int[] copyLineage = NO_LINEAGE;
+
+  private static final int[] NO_LINEAGE = new int[0];
+  private static final int MAX_LINEAGE = 16;
 
   protected Exprent(Type type) {
     this.type = type;
@@ -166,6 +173,41 @@ public abstract class Exprent implements IMatchable {
   protected abstract List<Exprent> getAllExprents(List<Exprent> list);
 
   public abstract Exprent copy();
+
+  /**
+   * Marks the given exprent as a copy of this exprent, so that debug output can track its identity. Should be called by
+   * every {@link #copy()} implementation on the exprent it returns.
+   */
+  protected final <T extends Exprent> T markCopy(T copy) {
+    if (copy != null && copy != this) {
+      int len = Math.min(copyLineage.length, MAX_LINEAGE - 1);
+      int[] lineage = new int[len + 1];
+      lineage[0] = this.id;
+      System.arraycopy(copyLineage, 0, lineage, 1, len);
+      ((Exprent) copy).copyLineage = lineage;
+    }
+    return copy;
+  }
+
+  /**
+   * @return the ids of the exprents this exprent was (transitively) copied from, nearest first.
+   */
+  public int[] getCopyLineage() {
+    return copyLineage;
+  }
+
+  /**
+   * Returns a faithful representation of what this exprent stores, for debugging purposes. Unlike {@link #toJava(int)},
+   * this must not perform any decompilation logic or have side effects. Data that is not part of the Java
+   * representation but relevant in the given phase is added as inlay hints.
+   * <p>
+   * The default implementation writes the class name followed by all child exprents.
+   */
+  public DebugText toDebugJava(DecompilePhase phase) {
+    DebugText text = DebugText.forExprent(this);
+    text.text(getClass().getSimpleName()).text("(").exprs(getAllExprents(), ", ", phase).text(")");
+    return text;
+  }
 
   public TextBuffer toJava() {
     return toJava(0);

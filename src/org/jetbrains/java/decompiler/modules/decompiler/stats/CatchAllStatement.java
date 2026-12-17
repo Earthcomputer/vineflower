@@ -17,6 +17,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 public class CatchAllStatement extends Statement {
 
@@ -99,6 +103,40 @@ public class CatchAllStatement extends Statement {
     return null;
   }
 
+
+  @Override
+  protected void appendDebugBody(DebugText text, DecompilePhase phase) {
+    DebugJava.label(text, this);
+    text.text("try {");
+    DebugJava.headerInlays(text, this, phase);
+    text.nl();
+    text.stat(first, phase, 1);
+
+    if (isFinally) {
+      text.text("} finally {");
+    } else {
+      text.text("} catch (");
+      if (!vars.isEmpty()) {
+        text.expr(vars.get(0), phase);
+      } else {
+        text.text("<novar>");
+      }
+      text.text(") {");
+    }
+    text.nl();
+
+    int indent = 1;
+    if (monitor != null) {
+      text.text("    if (").expr(monitor, phase).text(") {").nl();
+      indent = 2;
+    }
+    text.stat(handler, phase, indent);
+    if (monitor != null) {
+      text.text("    }").nl();
+    }
+    text.text("}").nl();
+  }
+
   @Override
   public TextBuffer toJava(int indent) {
     ValidationHelper.notNull(first);
@@ -179,7 +217,7 @@ public class CatchAllStatement extends Statement {
                               DecompilerContext.getVarProcessor()));
     }
 
-    return cas;
+    return markCopy(cas);
   }
 
   @Override

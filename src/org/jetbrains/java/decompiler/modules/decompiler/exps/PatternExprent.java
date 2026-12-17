@@ -13,6 +13,10 @@ import org.jetbrains.java.decompiler.util.TextBuffer;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 public class PatternExprent extends Exprent implements Pattern {
   private final PatternData data;
@@ -48,7 +52,15 @@ public class PatternExprent extends Exprent implements Pattern {
 
   @Override
   public Exprent copy() {
-    return new PatternExprent(data, varType, DecHelper.copyExprentList(exprents));
+    return markCopy(new PatternExprent(data, varType, DecHelper.copyExprentList(exprents)));
+  }
+
+
+  @Override
+  public DebugText toDebugJava(DecompilePhase phase) {
+    DebugText text = DebugText.forExprent(this);
+    text.text(DebugJava.typeName(varType)).text("(").exprs(exprents, ", ", phase).text(")");
+    return text;
   }
 
   @Override

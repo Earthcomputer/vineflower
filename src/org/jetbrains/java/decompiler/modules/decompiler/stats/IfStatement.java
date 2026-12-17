@@ -17,6 +17,10 @@ import org.jetbrains.java.decompiler.util.TextUtil;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 
 public class IfStatement extends Statement {
@@ -190,6 +194,73 @@ public class IfStatement extends Statement {
     return null;
   }
 
+
+  @Override
+  protected void appendDebugBody(DebugText text, DecompilePhase phase) {
+    boolean structuring = phase == DecompilePhase.STRUCTURING;
+    // The edges of the head into the branches are shown on the head (they are edges of the graph like any other),
+    // unless the branch is only a jump, which is written where the branch would be
+    List<StatEdge> excluded = new ArrayList<>();
+    if (ifedge != null && ifstat == null) {
+      excluded.add(ifedge);
+    }
+    if (elseedge != null && elsestat == null) {
+      excluded.add(elseedge);
+    }
+
+    // While statements are built, conditions are only temporary (see BasicBlockStatement)
+    Exprent condition = headexprent.isEmpty() || structuring ? null : headexprent.get(0);
+    if (condition == null) {
+      // The head is the condition: it is written inside the parentheses, and edges into the if point at the keyword
+      DebugJava.label(text, this);
+      text.text("if (");
+      DebugJava.headerInlays(text, this, phase);
+      text.inlayIf(negated, InlayKind.FLAG, "negated");
+      text.inlayIf(patternMatched, InlayKind.FLAG, "patternMatched");
+      text.nl();
+      DebugText head = DebugText.of(first, phase, excluded);
+      if (structuring && iftype == IFTYPE_IF && elsestat == null && elseedge == null && head != null) {
+        // Building the if took the edge to the code after it away from the head: when the condition is false, the if
+        // is left by its own edge. It is shown with the other edges of the head, as the head decides between them.
+        List<StatEdge> post = getSuccessorEdges(StatEdge.TYPE_REGULAR);
+        if (!post.isEmpty()) {
+          head.inlayOnLastLine(InlayKind.FLOW, "else→#" + post.get(0).getDestination().id);
+        }
+      }
+      text.child(head, 1);
+      text.text(") {").nl();
+    } else {
+      text.stat(first, phase, 0, excluded);
+      DebugJava.label(text, this);
+      text.expr(condition, phase);
+      text.text(" {");
+      DebugJava.headerInlays(text, this, phase);
+      text.inlayIf(negated, InlayKind.FLAG, "negated");
+      text.inlayIf(patternMatched, InlayKind.FLAG, "patternMatched");
+      text.nl();
+    }
+
+    if (ifstat != null) {
+      text.stat(ifstat, phase, 1);
+    } else if (ifedge != null) {
+      DebugText edge = DebugText.forOther("s" + id + "/ifedge", DebugText.NodeKind.OTHER, "IfEdge");
+      DebugJava.edgeLine(edge, ifedge, phase);
+      text.child(edge, 1);
+    }
+
+    if (iftype == IFTYPE_IFELSE || elsestat != null) {
+      text.text("} else {").nl();
+      if (elsestat != null) {
+        text.stat(elsestat, phase, 1);
+      } else if (elseedge != null) {
+        DebugText edge = DebugText.forOther("s" + id + "/elseedge", DebugText.NodeKind.OTHER, "ElseEdge");
+        DebugJava.edgeLine(edge, elseedge, phase);
+        text.child(edge, 1);
+      }
+    }
+    text.text("}").nl();
+  }
+
   @Override
   public TextBuffer toJava(int indent) {
     ValidationHelper.notNull(first);
@@ -342,7 +413,7 @@ public class IfStatement extends Statement {
     is.iftype = this.iftype;
     is.negated = this.negated;
 
-    return is;
+    return markCopy(is);
   }
 
   @Override

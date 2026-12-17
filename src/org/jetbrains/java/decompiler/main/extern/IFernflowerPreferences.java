@@ -419,6 +419,16 @@ public interface IFernflowerPreferences {
   @Type(DecompilerOption.Type.STRING)
   String METHOD_TO_DECOMPILE = "method-to-decompile";
 
+  @Name("Manim Export Target")
+  @Description("[Debug] Exports a Python file for a manim animation of the decompilation steps of a class or method. Set to a class (foo/Bar), a method name (foo/Bar.baz) or a method name and descriptor (foo/Bar.baz()V). Requires the manim export directory to be set.")
+  @Type(DecompilerOption.Type.STRING)
+  String MANIM_EXPORT_TARGET = "manim-export-target";
+
+  @Name("Manim Export Directory")
+  @Description("[Debug] The directory the manim animation Python files are written to.")
+  @Type(DecompilerOption.Type.STRING)
+  String MANIM_EXPORT_DIR = "manim-export-dir";
+
   Map<String, Object> DEFAULTS = getDefaults();
 
   static Map<String, Object> getDefaults() {
@@ -497,6 +507,8 @@ public interface IFernflowerPreferences {
     defaults.put(VALIDATE_INNER_CLASSES_NAMES, "1");
     defaults.put(PRETTIFY_IFS, "1");
     defaults.put(METHOD_TO_DECOMPILE, "");
+    defaults.put(MANIM_EXPORT_TARGET, "");
+    defaults.put(MANIM_EXPORT_DIR, "");
 
     return Collections.unmodifiableMap(defaults);
   }

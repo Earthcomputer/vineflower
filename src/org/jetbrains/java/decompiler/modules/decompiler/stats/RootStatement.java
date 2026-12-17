@@ -11,6 +11,10 @@ import org.jetbrains.java.decompiler.util.TextBuffer;
 
 import java.util.LinkedHashSet;
 import java.util.Set;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 public final class RootStatement extends Statement {
   private final DummyExitStatement dummyExit;
@@ -31,6 +35,17 @@ public final class RootStatement extends Statement {
 
     stats.addWithKey(first, first.id);
     first.setParent(this);
+  }
+
+
+  @Override
+  protected void appendDebugBody(DebugText text, DecompilePhase phase) {
+    text.inlayIf(addErrorComment, InlayKind.FLAG, "error");
+    text.stat(first, phase, 0);
+    // While statements are built, edges to the dummy exit (returns, throws) are shown as arrows to it
+    if (phase == DecompilePhase.STRUCTURING && dummyExit != null && !dummyExit.getAllPredecessorEdges().isEmpty()) {
+      text.stat(dummyExit, phase, 0);
+    }
   }
 
   @Override

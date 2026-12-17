@@ -44,6 +44,8 @@ import org.jetbrains.java.decompiler.struct.gen.generics.GenericMethodDescriptor
 import org.jetbrains.java.decompiler.struct.gen.generics.GenericsChecker;
 import org.jetbrains.java.decompiler.util.*;
 import org.jetbrains.java.decompiler.util.collections.VBStyleCollection;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.ManimExporter;
 
 import java.io.IOException;
 import java.util.*;
@@ -89,20 +91,17 @@ public class ClassWriter implements StatementWriter {
 
     // Very late switch processing, needs entire class to be decompiled for eclipse switchmap style switch-on-enum
     for (MethodWrapper method : wrapper.getMethods()) {
-      DecompileRecord rec = new DecompileRecord(method.methodStruct);
+      DecompileRecord rec = new DecompileRecord(method.methodStruct, DecompilePhase.CLASS_PROCESSING);
+      rec.setListener(ManimExporter.classListener(node, method.methodStruct.getName()));
       DecompilerContext.resetMethod(method);
 
       if (method.root != null) {
         try {
-          if (SwitchHelper.simplifySwitches(method.root, method.methodStruct, method.root)) {
-            rec.add("FinalSimplifySwitches", method.root);
-          }
+          rec.record("FinalSimplifySwitches", method.root, SwitchHelper.simplifySwitches(method.root, method.methodStruct, method.root));
 
           // This is awful and really doesn't belong here, but this breaks simplify switches (for some reason...) so it needs to go after
           if (DecompilerContext.getOption(IFernflowerPreferences.PRETTIFY_IFS)) {
-            if (IfHelper.prettifyIfs(method.root)) {
-              rec.add("FinalPrettifyIfs", method.root);
-            }
+            rec.record("FinalPrettifyIfs", method.root, IfHelper.prettifyIfs(method.root));
           }
 
           PassContext pctx = new PassContext(method.root, null, method.methodStruct, method.classStruct, method.varproc, rec);
@@ -126,16 +125,20 @@ public class ClassWriter implements StatementWriter {
 
     try {
       InitializerProcessor.extractInitializers(wrapper);
+      ManimExporter.classStage(node, "ExtractInitializers");
       InitializerProcessor.hideInitalizers(wrapper);
+      ManimExporter.classStage(node, "HideInitializers");
 
       if (node.type == ClassNode.Type.ROOT &&
         cl.getVersion().has14ClassReferences() &&
         DecompilerContext.getOption(IFernflowerPreferences.DECOMPILE_CLASS_1_4)) {
         ClassReference14Processor.processClassReferences(node);
+        ManimExporter.classStage(node, "ClassReferences14");
       }
 
       if (cl.hasModifier(CodeConstants.ACC_ENUM) && DecompilerContext.getOption(IFernflowerPreferences.DECOMPILE_ENUM)) {
         EnumProcessor.clearEnum(wrapper);
+        ManimExporter.classStage(node, "ClearEnum");
       }
 
       for (MethodWrapper mw : wrapper.getMethods()) {
@@ -145,6 +148,7 @@ public class ClassWriter implements StatementWriter {
           mw.varproc.rerunClashing(mw.root);
         }
       }
+      ManimExporter.classStage(node, "FixupRecordsAndClashingNames");
     } catch (CancelationManager.CanceledException e) {
       throw e;
     } catch (Throwable t) {
@@ -1022,6 +1026,7 @@ public class ClassWriter implements StatementWriter {
         if (root != null) { // check for existence
           try {
             TextBuffer childBuf = root.toJava(indent);
+            ManimExporter.methodJava(classWrapper.getClassStruct(), mt, childBuf);
             childBuf.addBytecodeMapping(root.getDummyExit().bytecode);
             buffer.append(childBuf, classWrapper.getClassStruct().qualifiedName, InterpreterUtil.makeUniqueKey(mt.getName(), mt.getDescriptor()));
           }
@@ -1356,6 +1361,7 @@ public class ClassWriter implements StatementWriter {
               hideMethod = true;
             } else {
               TextBuffer code = root.toJava(indent + 1);
+              ManimExporter.methodJava(cl, mt, code);
               code.addBytecodeMapping(root.getDummyExit().bytecode);
               hideMethod = code.length() == 0 && (clInit || dInit || hideConstructor(node, init, throwsExceptions, paramCount, flags, mt));
               buffer.append(code, cl.qualifiedName, InterpreterUtil.makeUniqueKey(mt.getName(), mt.getDescriptor()));

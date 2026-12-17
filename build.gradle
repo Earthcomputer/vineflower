@@ -65,6 +65,7 @@ version = version + (ENV.STATUS == "snapshot" ? "-SNAPSHOT" : "")
 
 sourceSets {
   main.java.srcDirs 'src'
+  main.resources.srcDirs 'resources'
   test.java.srcDirs 'test'
   testMarkers.java.srcDirs files("testData/markers")
   testFixtures.java.srcDirs 'testFixtures'

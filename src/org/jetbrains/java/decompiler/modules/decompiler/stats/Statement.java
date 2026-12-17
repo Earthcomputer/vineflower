@@ -19,6 +19,9 @@ import org.jetbrains.java.decompiler.struct.match.MatchNode;
 import org.jetbrains.java.decompiler.util.StartEndPair;
 import org.jetbrains.java.decompiler.util.TextBuffer;
 import org.jetbrains.java.decompiler.util.collections.VBStyleCollection;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
 
 import java.util.*;
 
@@ -106,6 +109,12 @@ public abstract class Statement implements IMatchable {
   // This means (for supported statements) that they do not show up in the decompiled code.
   // As statements have children, their control flow must be preserved and so the phantom statements are kept in the graph.
   private boolean phantom;
+
+  // ids of the statements this statement was (transitively) copied from, nearest first. Used for debug output only.
+  private int[] copyLineage = NO_LINEAGE;
+
+  private static final int[] NO_LINEAGE = new int[0];
+  private static final int MAX_LINEAGE = 16;
 
   // *****************************************************************************
   // initializers
@@ -500,6 +509,74 @@ public abstract class Statement implements IMatchable {
 
   public Statement getSimpleCopy() {
     throw new RuntimeException("not implemented");
+  }
+
+  /**
+   * Marks the given statement as a copy of this statement, so that debug output can track its identity. Should be
+   * called by every {@link #getSimpleCopy()} implementation on the statement it returns.
+   */
+  protected final <T extends Statement> T markCopy(T copy) {
+    if (copy != null && copy != this) {
+      int len = Math.min(copyLineage.length, MAX_LINEAGE - 1);
+      int[] lineage = new int[len + 1];
+      lineage[0] = this.id;
+      System.arraycopy(copyLineage, 0, lineage, 1, len);
+      ((Statement) copy).copyLineage = lineage;
+    }
+    return copy;
+  }
+
+  /**
+   * @return the ids of the statements this statement was (transitively) copied from, nearest first.
+   */
+  public int[] getCopyLineage() {
+    return copyLineage;
+  }
+
+  /**
+   * Returns a faithful representation of what this statement stores, for debugging purposes. Unlike
+   * {@link #toJava(int)}, this must not perform any decompilation logic or have side effects. Data that is not part of
+   * the Java representation but relevant in the given phase is added as inlay hints.
+   * <p>
+   * The text consists of the variable definitions and label, the body ({@link #appendDebugBody}) and the successor
+   * edges of the statement.
+   */
+  public final DebugText toDebugJava(DecompilePhase phase) {
+    return toDebugJava(phase, Set.of());
+  }
+
+  /**
+   * See {@link #toDebugJava(DecompilePhase)}.
+   *
+   * @param excludedEdges successor edges that should not be written, because the parent statement writes them itself
+   */
+  public DebugText toDebugJava(DecompilePhase phase, Collection<StatEdge> excludedEdges) {
+    DebugText text = DebugText.forStatement(this);
+    DebugJava.prologue(text, this, phase);
+    appendDebugBody(text, phase);
+    DebugJava.edges(text, this, phase, excludedEdges);
+    return text;
+  }
+
+  /**
+   * Appends the body of this statement to its debug text. The body must start at the beginning of a line, and should
+   * write {@link DebugJava#headerInlays} on its first line.
+   * <p>
+   * The default implementation writes the statement type, followed by its exprents or child statements.
+   */
+  protected void appendDebugBody(DebugText text, DecompilePhase phase) {
+    text.text(type.prettyId).text(" {");
+    DebugJava.headerInlays(text, this, phase);
+    text.nl();
+    if (!getStatExprents().isEmpty()) {
+      text.exprLines(getStatExprents(), phase, 1);
+    }
+    if (exprents != null) {
+      text.exprLines(exprents, phase, 1);
+    } else {
+      text.stats(stats, phase, 1);
+    }
+    text.text("}").nl();
   }
 
   public void initSimpleCopy() {

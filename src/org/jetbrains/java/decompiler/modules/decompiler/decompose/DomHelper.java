@@ -17,6 +17,8 @@ import org.jetbrains.java.decompiler.util.*;
 import org.jetbrains.java.decompiler.util.collections.fixed.FastFixedSet;
 import org.jetbrains.java.decompiler.util.collections.fixed.FastFixedSetFactory;
 import org.jetbrains.java.decompiler.util.collections.VBStyleCollection;
+import org.jetbrains.java.decompiler.util.debug.DebugCause;
+import org.jetbrains.java.decompiler.util.debug.DecompileStageListener;
 
 import java.util.*;
 
@@ -204,6 +206,10 @@ public final class DomHelper implements GraphParser {
     root.addComments(graph);
 
     DomTracer tracer = new DomTracer("domhelper_" + iteration, mt);
+    // Statement building is shown step by step for the first parse only. Later parses (after finally processing)
+    // replace the whole statement tree, so their intermediate states can't be compared with the recorded stages.
+    tracer.substeps = iteration == 0;
+    tracer.substep(root, "Basic blocks to statements");
 
     if (!processStatement(root, root, new LinkedHashMap<>(), tracer)) {
       DotExporter.errorToDotFile(graph, mt, "parseGraphFail");
@@ -214,12 +220,15 @@ public final class DomHelper implements GraphParser {
     MethodProcessor.debugCurrentlyDecompiling.set(root);
 
     LabelHelper.lowContinueLabels(root, new LinkedHashSet<>());
+    tracer.substep(root, "Lower continue labels");
 
     SequenceHelper.condenseSequences(root);
     root.buildMonitorFlags();
+    tracer.substep(root, "Condense sequences");
 
     // build synchronized statements
     buildSynchronized(root);
+    tracer.substep(root, "Build synchronized");
 
     return root;
   }
@@ -381,6 +390,7 @@ public final class DomHelper implements GraphParser {
         if (complete) {
           // replace general purpose statement with simple one
           general.replaceStatement(stat, stat.getFirst());
+          tracer.substep(general, "Unwrap graph");
         }
 
         return complete;
@@ -409,6 +419,7 @@ public final class DomHelper implements GraphParser {
               break;
             } else {
               tracer.warn(general, "Split irreducible flow: " + reducibility);
+              tracer.substep(general, "Split irreducible node");
               // Mirrors comment from reducibility loop, unsure if this is ever hit but it's here just in case
               if (reducibility == 4 && (mapstage == 1 || mapRefreshed)) {
                 DecompilerContext.getLogger().writeMessage("Irreducible statement too complex to be decomposed!", IFernflowerLogger.Severity.ERROR);
@@ -473,12 +484,16 @@ public final class DomHelper implements GraphParser {
 
             if (stat != null) {
               tracer.successCreated(general, "Found general statement: " + stat + " (" + stat.getStats() + ")", stat);
+              // (the head's header is the same before and after, so it can be found after the subgraph was created)
+              tracer.substep(general, "Isolate subgraph", tracer.substeps ? DebugCause.marks(
+                "The only way into a part of the graph: that part is built on its own first", DebugCause.header(stat.getFirst())) : List.of());
               // Recurse on the subgraph general statement that we found, and inherit the postdominator set if it's the first statement in the current general
               boolean complete = processStatement(stat, root, general.getFirst() == stat ? mapExtPost : new HashMap<>(), tracer /*, finallyInfos*/);
 
               if (complete) {
                 // replace subgraph general purpose statement with simple one to complete this (outer) subgraph
                 general.replaceStatement(stat, stat.getFirst());
+                tracer.substep(general, "Unwrap subgraph");
               } else {
                 tracer.error(general, "General statement processing failed! " + stat);
                 // Statement processing failed in an inner subgraph, so we give up here too
@@ -750,9 +765,14 @@ public final class DomHelper implements GraphParser {
       List<Statement> lstStats = stat.getPostReversePostOrderList();
       for (Statement st : lstStats) {
 
+        // The edges leaving the head, before a statement built from it takes some of them away (e.g. the edge of an if
+        // to the code after it)
+        List<String> headEdges = tracer.substeps ? DebugCause.regularEdges(st) : List.of();
         Statement result = detectStatement(st);
 
         if (result != null) {
+          // What the statement was recognized from, while its parts still have their edges
+          List<DecompileStageListener.Mark> causes = tracer.substeps ? DebugCause.found(result, headEdges) : List.of();
 //          tracer.successCreated(stat, "Detected " + st + " to " + result + " (" + result.getStats() + ")", st);
 
           // If the statement we created contains the first statement of the general statement as it's first, we know that we've completed iteration to the point where every statment in the subgraph has been explored at least once, due to how the post order is created.
@@ -766,6 +786,7 @@ public final class DomHelper implements GraphParser {
           stat.collapseNodesToStatement(result);
 
           tracer.successCreated(stat, "Transformed " + st + " to " + result + " (" + result.getStats() + ")", result);
+          tracer.substep(stat, "Found " + result.getClass().getSimpleName(), causes);
 
           // update the postdominator map
           if (!mapExtPost.isEmpty()) {

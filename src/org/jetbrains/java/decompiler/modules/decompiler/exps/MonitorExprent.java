@@ -11,6 +11,10 @@ import org.jetbrains.java.decompiler.util.TextBuffer;
 
 import java.util.BitSet;
 import java.util.List;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 public class MonitorExprent extends Exprent {
   public enum Type {
@@ -31,13 +35,22 @@ public class MonitorExprent extends Exprent {
 
   @Override
   public Exprent copy() {
-    return new MonitorExprent(monType, value.copy(), bytecode);
+    return markCopy(new MonitorExprent(monType, value.copy(), bytecode));
   }
 
   @Override
   public List<Exprent> getAllExprents(List<Exprent> lst) {
     lst.add(value);
     return lst;
+  }
+
+
+  @Override
+  public DebugText toDebugJava(DecompilePhase phase) {
+    DebugText text = DebugText.forExprent(this);
+    text.text(monType == Type.ENTER ? "monitorenter(" : "monitorexit(").expr(value, phase).text(")");
+    text.inlayIf(remove, InlayKind.FLAG, "remove");
+    return text;
   }
 
   @Override

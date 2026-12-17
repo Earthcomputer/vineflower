@@ -14,6 +14,10 @@ import org.jetbrains.java.decompiler.modules.decompiler.stats.Statement.EdgeDire
 import org.jetbrains.java.decompiler.modules.decompiler.vars.CheckTypesResult;
 import org.jetbrains.java.decompiler.struct.gen.VarType;
 
+import org.jetbrains.java.decompiler.main.rels.DecompileRecord;
+import org.jetbrains.java.decompiler.util.debug.DebugCause;
+import org.jetbrains.java.decompiler.util.debug.DecompileStageListener;
+
 import java.util.*;
 
 public class MergeHelper {
@@ -184,6 +188,7 @@ public class MergeHelper {
             StatEdge ifedge = firstif.getIfEdge();
 
             if (isDirectPath(stat, ifedge.getDestination()) || addContinueOrBreak(stat, ifedge)) {
+              List<DecompileStageListener.Mark> causes = whileCauses(firstif, ifedge);
               // exit condition identified
               stat.setLooptype(DoStatement.Type.WHILE);
 
@@ -229,6 +234,7 @@ public class MergeHelper {
                 }
               }
 
+              DecompileRecord.substep(stat, "Found a while loop", causes);
               return true;
             }
           }
@@ -236,6 +242,7 @@ public class MergeHelper {
 
           StatEdge elseEdge = firstif.getFirstSuccessor();
           if (isDirectPath(stat, elseEdge.getDestination())) {
+            List<DecompileStageListener.Mark> causes = whileCauses(firstif, elseEdge);
 
             // exit condition identified
             stat.setLooptype(DoStatement.Type.WHILE);
@@ -285,6 +292,7 @@ public class MergeHelper {
               LabelHelper.lowClosures(stat);
             }
 
+            DecompileRecord.substep(stat, "Found a while loop", causes);
             return true;
           }
         }
@@ -292,6 +300,19 @@ public class MergeHelper {
     }
 
     return false;
+  }
+
+  // What a while loop is recognized from, for the decompilation animation: an if at the start of an infinite loop
+  // that leaves it
+  private static List<DecompileStageListener.Mark> whileCauses(IfStatement firstif, StatEdge exit) {
+    if (!DecompileRecord.isRecording(firstif)) {
+      return List.of();
+    }
+    List<String> keys = new ArrayList<>(DebugCause.exprent(firstif.getHeadexprent()));
+    keys.add(DebugCause.edge(exit));
+    // The if shows the jump of its head block as its own
+    keys.add(DebugCause.inlay(DebugCause.statKey(firstif), "→#" + exit.getDestination().id));
+    return DebugCause.marks("An if at the start of an endless loop that leaves it: the loop's condition", keys);
   }
 
   // Returns if the statement provided and the end statement provided has a direct control flow path
@@ -464,6 +485,15 @@ public class MergeHelper {
         }
       }
 
+      List<DecompileStageListener.Mark> causes = List.of();
+      if (DecompileRecord.isRecording(stat)) {
+        List<String> keys = new ArrayList<>();
+        if (hasinit) {
+          keys.addAll(DebugCause.exprent(preData.getExprents().get(preData.getExprents().size() - 1)));
+        }
+        keys.addAll(DebugCause.exprent(lastExp));
+        causes = DebugCause.marks("A variable set right before the loop, and changed at the end of every iteration", keys);
+      }
       stat.setLooptype(DoStatement.Type.FOR);
       if (hasinit) {
         Exprent exp = preData.getExprents().remove(preData.getExprents().size() - 1);
@@ -477,6 +507,9 @@ public class MergeHelper {
         lastExp.addBytecodeOffsets(stat.getIncExprent().bytecode);
       }
       stat.setIncExprent(lastExp);
+      cleanEmptyStatements(stat, lastData);
+      DecompileRecord.substep(stat, "Found a for loop", causes);
+      return;
     }
 
     cleanEmptyStatements(stat, lastData);

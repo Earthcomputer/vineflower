@@ -8,6 +8,10 @@ import org.jetbrains.java.decompiler.util.TextBuffer;
 
 import java.util.BitSet;
 import java.util.List;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 public class YieldExprent extends Exprent {
   private Exprent content;
@@ -27,7 +31,7 @@ public class YieldExprent extends Exprent {
 
   @Override
   public Exprent copy() {
-    return new YieldExprent(this.content.copy(), this.retType);
+    return markCopy(new YieldExprent(this.content.copy(), this.retType));
   }
 
   @Override
@@ -40,6 +44,15 @@ public class YieldExprent extends Exprent {
     }
 
     return result;
+  }
+
+
+  @Override
+  public DebugText toDebugJava(DecompilePhase phase) {
+    DebugText text = DebugText.forExprent(this);
+    text.text("yield ").expr(content, phase);
+    text.inlayIf(retType != null, InlayKind.TYPE, DebugJava.typeName(retType));
+    return text;
   }
 
   @Override

@@ -7,6 +7,10 @@ import org.jetbrains.java.decompiler.util.TextBuffer;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 
 public final class GeneralStatement extends Statement {
@@ -36,6 +40,17 @@ public final class GeneralStatement extends Statement {
   // *****************************************************************************
   // public methods
   // *****************************************************************************
+
+
+  @Override
+  protected void appendDebugBody(DebugText text, DecompilePhase phase) {
+    DebugJava.label(text, this);
+    text.text("abstract statement {");
+    DebugJava.headerInlays(text, this, phase);
+    text.nl();
+    text.stats(stats, phase, 1);
+    text.text("}").nl();
+  }
 
   @Override
   public TextBuffer toJava(int indent) {

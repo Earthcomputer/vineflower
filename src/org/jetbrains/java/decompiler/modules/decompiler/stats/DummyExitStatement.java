@@ -4,6 +4,10 @@ package org.jetbrains.java.decompiler.modules.decompiler.stats;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.BitSet;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 public final class DummyExitStatement extends Statement {
   public @Nullable BitSet bytecode = null;  // offsets of bytecode instructions mapped to dummy exit
@@ -20,4 +24,12 @@ public final class DummyExitStatement extends Statement {
       bytecode.or(bytecodeOffsets);
     }
   }
+
+  @Override
+  protected void appendDebugBody(DebugText text, DecompilePhase phase) {
+    text.text("<exit>");
+    DebugJava.headerInlays(text, this, phase);
+    text.nl();
+  }
+
 }

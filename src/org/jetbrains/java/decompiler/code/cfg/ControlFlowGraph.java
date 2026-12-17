@@ -113,6 +113,7 @@ public class ControlFlowGraph implements CodeConstants {
   }
 
   public void removeBlock(BasicBlock block) {
+    block.setRemovedFromGraph(true);
 
     while (block.getSuccs().size() > 0) {
       block.removeSuccessor(block.getSuccs().get(0));

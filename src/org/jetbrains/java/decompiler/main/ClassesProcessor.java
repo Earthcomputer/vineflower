@@ -33,6 +33,7 @@ import org.jetbrains.java.decompiler.struct.consts.ConstantPool;
 import org.jetbrains.java.decompiler.struct.gen.VarType;
 import org.jetbrains.java.decompiler.util.InterpreterUtil;
 import org.jetbrains.java.decompiler.util.TextBuffer;
+import org.jetbrains.java.decompiler.util.debug.ManimExporter;
 
 import java.io.IOException;
 import java.util.*;
@@ -453,6 +454,7 @@ public class ClassesProcessor implements CodeConstants {
     DecompilerContext.startClass(importCollector);
     try {
       if (!packageInfo && !moduleInfo) {
+        ManimExporter.beginClass(root);
         DecompilerContext.getCurrentContext().structContext.getPluginContext()
           .runClassPasses(ClassPassLocation.BEFORE_PROCESSING, root);
         new LambdaProcessor().processClass(root);
@@ -464,18 +466,23 @@ public class ClassesProcessor implements CodeConstants {
 
         // build wrappers for all nested classes (that's where actual processing takes place)
         initWrappers(root, spec);
+        ManimExporter.classStage(root, "MethodsDecompiled");
 
         if (spec == null) {
           // Java specific last minute processing
             new NestedClassProcessor().processClass(root, root);
+            ManimExporter.classStage(root, "NestedClassProcessing");
 
             new NestedMemberAccess().propagateMemberAccess(root);
+            ManimExporter.classStage(root, "NestedMemberAccess");
         } else {
           spec.rootProcessor.run(root);
+          ManimExporter.classStage(root, "LanguageRootProcessing");
         }
 
         DecompilerContext.getCurrentContext().structContext.getPluginContext()
           .runClassPasses(ClassPassLocation.AFTER_PROCESSING, root);
+        ManimExporter.classStage(root, "AfterProcessingPasses");
       }
     } catch (CancelationManager.CanceledException e) {
       throw e;
@@ -517,9 +524,11 @@ public class ClassesProcessor implements CodeConstants {
 
         DecompilerContext.getCurrentContext().structContext.getPluginContext()
           .runClassPasses(ClassPassLocation.BEFORE_WRITING, root);
+        ManimExporter.classStage(root, "BeforeWritingPasses");
 
         writer.writeClass(root, classBuffer, 0);
         classBuffer.reformat();
+        ManimExporter.classJava(root, classBuffer);
 
         classBuffer.getTracers().forEach((classAndMethod, tracer) -> {
           // get the class by name
@@ -556,6 +565,7 @@ public class ClassesProcessor implements CodeConstants {
     } catch (CancelationManager.CanceledException e) {
       throw e;
     } finally {
+      ManimExporter.endClass(root);
       destroyWrappers(root);
       DecompilerContext.getLogger().endReadingClass();
     }

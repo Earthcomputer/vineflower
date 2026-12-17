@@ -12,6 +12,10 @@ import org.jetbrains.java.decompiler.struct.gen.VarType;
 import org.jetbrains.java.decompiler.util.TextBuffer;
 
 import java.util.*;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 public class SwitchExprent extends Exprent {
   private final SwitchStatement backing;
@@ -27,6 +31,19 @@ public class SwitchExprent extends Exprent {
     this.type = type;
     this.fallthrough = fallthrough;
     this.standalone = standalone;
+  }
+
+
+  @Override
+  public DebugText toDebugJava(DecompilePhase phase) {
+    DebugText text = DebugText.forExprent(this);
+    // The backing statement is part of the statement tree (as a phantom statement), so it's only referenced here
+    text.text("switch-expression");
+    text.inlay(InlayKind.FLOW, "#" + backing.id);
+    text.inlayIf(type != null, InlayKind.TYPE, DebugJava.typeName(type));
+    text.inlayIf(fallthrough, InlayKind.FLAG, "fallthrough");
+    text.inlayIf(standalone, InlayKind.FLAG, "standalone");
+    return text;
   }
 
   @Override
@@ -239,7 +256,7 @@ public class SwitchExprent extends Exprent {
 
   @Override
   public Exprent copy() {
-    return new SwitchExprent(this.backing, this.type, this.fallthrough, this.standalone);
+    return markCopy(new SwitchExprent(this.backing, this.type, this.fallthrough, this.standalone));
   }
 
   public SwitchStatement getBacking() {

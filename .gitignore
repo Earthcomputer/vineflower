@@ -23,3 +23,6 @@ bin
 /testData/classes/groovy/
 /testData/classes/kt/
 /testData/classes/scala/
+
+## Python
+__pycache__/

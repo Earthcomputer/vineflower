@@ -83,6 +83,6 @@ public class KVarExprent extends VarExprent implements KExprent {
 
   @Override
   public Exprent copy() {
-    return new KVarExprent((VarExprent) super.copy());
+    return markCopy(new KVarExprent((VarExprent) super.copy()));
   }
 }

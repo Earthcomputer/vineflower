@@ -5,7 +5,11 @@ import org.jetbrains.java.decompiler.code.*;
 import org.jetbrains.java.decompiler.code.cfg.BasicBlock;
 import org.jetbrains.java.decompiler.code.cfg.ControlFlowGraph;
 import org.jetbrains.java.decompiler.code.cfg.ExceptionRangeCFG;
+import org.jetbrains.annotations.Nullable;
 import org.jetbrains.java.decompiler.main.DecompilerContext;
+import org.jetbrains.java.decompiler.main.rels.DecompileRecord;
+import org.jetbrains.java.decompiler.util.debug.DebugCause;
+import org.jetbrains.java.decompiler.util.debug.DecompileStageListener;
 import org.jetbrains.java.decompiler.main.extern.IFernflowerPreferences;
 import org.jetbrains.java.decompiler.struct.StructMethod;
 
@@ -44,6 +48,13 @@ public final class DeadCodeHelper {
   }
 
   public static void removeEmptyBlocks(ControlFlowGraph graph) {
+    removeEmptyBlocks(graph, null);
+  }
+
+  /**
+   * Like {@link #removeEmptyBlocks(ControlFlowGraph)}, recording each removed block as a substep of the given record.
+   */
+  private static void removeEmptyBlocks(ControlFlowGraph graph, @Nullable DecompileRecord record) {
 
     List<BasicBlock> blocks = graph.getBlocks();
 
@@ -54,7 +65,15 @@ public final class DeadCodeHelper {
       for (int i = blocks.size() - 1; i >= 0; i--) {
         BasicBlock block = blocks.get(i);
 
-        if (removeEmptyBlock(graph, block, false)) {
+        List<DecompileStageListener.Mark> causes = record != null && block.getSeq().isEmpty()
+          ? DebugCause.marks("An empty block: the edges into it can skip it", DebugCause.blockAndEdgesInto(graph, block))
+          : List.of();
+        boolean restart = removeEmptyBlock(graph, block, false);
+        // (it returns whether exception ranges were removed, not whether the block was)
+        if (record != null && !blocks.contains(block)) {
+          record.graphSubstep("Remove empty block", graph, causes);
+        }
+        if (restart) {
           cont = true;
           break;
         }
@@ -232,6 +251,17 @@ public final class DeadCodeHelper {
   }
 
   public static void removeGotos(ControlFlowGraph graph) {
+    removeGotos(graph, null);
+  }
+
+  /**
+   * Like {@link #removeGotos(ControlFlowGraph)}, recording each removed goto and each removed empty block as a substep
+   * of the given record (when it has a listener), for the decompilation animation.
+   */
+  public static void removeGotos(ControlFlowGraph graph, @Nullable DecompileRecord record) {
+    if (record != null && record.getListener() == null) {
+      record = null;
+    }
     Set<BasicBlock> ignored = findCircularJumps(graph);
 
     for (BasicBlock block : graph.getBlocks()) {
@@ -244,10 +274,13 @@ public final class DeadCodeHelper {
         }
 
         block.getSeq().removeLast();
+        if (record != null) {
+          record.graphSubstep("Remove goto", graph);
+        }
       }
     }
 
-    removeEmptyBlocks(graph);
+    removeEmptyBlocks(graph, record);
   }
 
   // Finds any circular jumps within the graph. Examples include:
@@ -645,6 +678,16 @@ public final class DeadCodeHelper {
 
 
   public static void mergeBasicBlocks(ControlFlowGraph graph) {
+    mergeBasicBlocks(graph, null);
+  }
+
+  /**
+   * Like {@link #mergeBasicBlocks(ControlFlowGraph)}, recording each merge as a substep of the given record.
+   */
+  public static void mergeBasicBlocks(ControlFlowGraph graph, @Nullable DecompileRecord record) {
+    if (record != null && record.getListener() == null) {
+      record = null;
+    }
 
     while (true) {
 
@@ -673,11 +716,17 @@ public final class DeadCodeHelper {
               }
 
               if (sameRanges) {
+                List<DecompileStageListener.Mark> causes = record == null ? List.of() : DebugCause.marks(
+                  "Its only successor has no other predecessor, and is in the same try ranges",
+                  List.of(DebugCause.edge(graph, block, next), DebugCause.header(graph, next).get(0), DebugCause.header(graph, next).get(1)));
                 seq.addSequence(next.getSeq());
                 block.getInstrOldOffsets().addAll(next.getInstrOldOffsets());
                 next.getSeq().clear();
 
                 removeEmptyBlock(graph, next, true);
+                if (record != null) {
+                  record.graphSubstep("Merge B" + next.id + " into B" + block.id, graph, causes);
+                }
 
                 merged = true;
                 break;

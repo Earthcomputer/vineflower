@@ -13,6 +13,10 @@ import org.jetbrains.java.decompiler.util.TextBuffer;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 
 public class SynchronizedStatement extends Statement {
@@ -56,6 +60,24 @@ public class SynchronizedStatement extends Statement {
   // *****************************************************************************
   // public methods
   // *****************************************************************************
+
+
+  @Override
+  protected void appendDebugBody(DebugText text, DecompilePhase phase) {
+    text.stat(first, phase, 0);
+    DebugJava.label(text, this);
+    Exprent head = headexprent.isEmpty() ? null : headexprent.get(0);
+    if (head != null) {
+      text.expr(head, phase);
+    } else {
+      text.text("synchronized <null head>");
+    }
+    text.text(" {");
+    DebugJava.headerInlays(text, this, phase);
+    text.nl();
+    text.stat(body, phase, 1);
+    text.text("}").nl();
+  }
 
   @Override
   public TextBuffer toJava(int indent) {
@@ -135,7 +157,7 @@ public class SynchronizedStatement extends Statement {
 
   @Override
   public Statement getSimpleCopy() {
-    return new SynchronizedStatement();
+    return markCopy(new SynchronizedStatement());
   }
 
   @Override

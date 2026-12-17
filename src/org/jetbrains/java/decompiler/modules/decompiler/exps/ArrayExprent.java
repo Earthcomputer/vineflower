@@ -9,6 +9,10 @@ import org.jetbrains.java.decompiler.util.TextBuffer;
 
 import java.util.BitSet;
 import java.util.List;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 public class ArrayExprent extends Exprent {
   private Exprent array;
@@ -26,7 +30,7 @@ public class ArrayExprent extends Exprent {
 
   @Override
   public Exprent copy() {
-    return new ArrayExprent(array.copy(), index.copy(), hardType, bytecode);
+    return markCopy(new ArrayExprent(array.copy(), index.copy(), hardType, bytecode));
   }
 
   @Override
@@ -69,6 +73,15 @@ public class ArrayExprent extends Exprent {
     lst.add(array);
     lst.add(index);
     return lst;
+  }
+
+
+  @Override
+  public DebugText toDebugJava(DecompilePhase phase) {
+    DebugText text = DebugText.forExprent(this);
+    text.expr(array, phase).text("[").expr(index, phase).text("]");
+    text.inlayIf(hardType != null, InlayKind.TYPE, DebugJava.typeName(hardType));
+    return text;
   }
 
   @Override

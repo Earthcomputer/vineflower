@@ -12,6 +12,10 @@ import org.jetbrains.java.decompiler.util.TextBuffer;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 public class SwitchHeadExprent extends Exprent {
 
@@ -35,7 +39,7 @@ public class SwitchHeadExprent extends Exprent {
     }
     swExpr.setCaseValues(lstCaseValues);
 
-    return swExpr;
+    return markCopy(swExpr);
   }
 
   @Override
@@ -85,6 +89,14 @@ public class SwitchHeadExprent extends Exprent {
   public List<Exprent> getAllExprents(List<Exprent> lst) {
     lst.add(value);
     return lst;
+  }
+
+
+  @Override
+  public DebugText toDebugJava(DecompilePhase phase) {
+    DebugText text = DebugText.forExprent(this);
+    text.text("switch (").expr(value, phase).text(")");
+    return text;
   }
 
   @Override

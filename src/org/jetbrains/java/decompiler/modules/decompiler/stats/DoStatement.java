@@ -15,6 +15,10 @@ import org.jetbrains.java.decompiler.util.TextBuffer;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 // Loop statement
 public class DoStatement extends Statement {
@@ -88,6 +92,44 @@ public class DoStatement extends Statement {
     continueSet.remove(first.getBasichead());
 
     return continueSet;
+  }
+
+
+  @Override
+  protected void appendDebugBody(DebugText text, DecompilePhase phase) {
+    DebugJava.label(text, this);
+    Exprent init = initExprent.isEmpty() ? null : initExprent.get(0);
+    Exprent cond = conditionExprent.isEmpty() ? null : conditionExprent.get(0);
+    Exprent inc = incExprent.isEmpty() ? null : incExprent.get(0);
+
+    switch (looptype) {
+      case INFINITE -> text.text("while (true) {");
+      case DO_WHILE -> text.text("do {");
+      case WHILE -> text.text("while (").expr(cond, phase).text(") {");
+      case FOR -> {
+        text.text("for (");
+        if (init != null) {
+          text.expr(init, phase);
+        }
+        text.text("; ").expr(cond, phase).text("; ").expr(inc, phase).text(") {");
+      }
+      case FOR_EACH -> text.text("for (").expr(init, phase).text(" : ").expr(inc, phase).text(") {");
+    }
+    DebugJava.headerInlays(text, this, phase);
+    // Leftover exprents that aren't used by the loop type
+    if (looptype == Type.INFINITE || looptype == Type.DO_WHILE) {
+      text.inlayIf(init != null, InlayKind.FLAG, "unused init");
+      text.inlayIf(inc != null, InlayKind.FLAG, "unused inc");
+    }
+    text.nl();
+
+    text.stat(first, phase, 1);
+
+    if (looptype == Type.DO_WHILE) {
+      text.text("} while (").expr(cond, phase).text(");").nl();
+    } else {
+      text.text("}").nl();
+    }
   }
 
   @Override
@@ -256,7 +298,7 @@ public class DoStatement extends Statement {
 
   @Override
   public Statement getSimpleCopy() {
-    return new DoStatement();
+    return markCopy(new DoStatement());
   }
 
   // *****************************************************************************

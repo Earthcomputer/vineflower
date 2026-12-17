@@ -29,6 +29,10 @@ import org.jetbrains.java.decompiler.util.TextBuffer;
 import org.jetbrains.java.decompiler.util.TextUtil;
 
 import java.util.*;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 public class FieldExprent extends Exprent {
   private final String name;
@@ -138,7 +142,7 @@ public class FieldExprent extends Exprent {
 
   @Override
   public Exprent copy() {
-    return new FieldExprent(name, classname, isStatic, instance == null ? null : instance.copy(), descriptor, bytecode, forceQualified, wasCondy);
+    return markCopy(new FieldExprent(name, classname, isStatic, instance == null ? null : instance.copy(), descriptor, bytecode, forceQualified, wasCondy));
   }
 
   private boolean isAmbiguous() {
@@ -151,6 +155,23 @@ public class FieldExprent extends Exprent {
     }
 
     return false;
+  }
+
+
+  @Override
+  public DebugText toDebugJava(DecompilePhase phase) {
+    DebugText text = DebugText.forExprent(this);
+    if (isStatic) {
+      text.text(DebugJava.simpleClassName(classname));
+    } else if (instance != null) {
+      text.expr(instance, phase);
+    } else {
+      text.text("<noinstance>");
+    }
+    text.text(".").text(name);
+    text.inlayIf(forceQualified, InlayKind.FLAG, "forceQualified");
+    text.inlayIf(wasCondy, InlayKind.FLAG, "condy");
+    return text;
   }
 
   @Override

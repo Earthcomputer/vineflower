@@ -22,6 +22,10 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
 import java.util.Set;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 public class CatchStatement extends Statement {
   private final List<List<String>> exctstrings = new ArrayList<>();
@@ -138,6 +142,41 @@ public class CatchStatement extends Statement {
     return null;
   }
 
+
+  @Override
+  protected void appendDebugBody(DebugText text, DecompilePhase phase) {
+    DebugJava.label(text, this);
+    if (resources.isEmpty()) {
+      text.text("try {");
+    } else {
+      text.text("try (").exprs(resources, "; ", phase).text(") {");
+    }
+    DebugJava.headerInlays(text, this, phase);
+    text.nl();
+    text.stat(first, phase, 1);
+
+    for (int i = 1; i < stats.size(); i++) {
+      text.text("} catch (");
+      List<String> types = i - 1 < exctstrings.size() ? exctstrings.get(i - 1) : List.of();
+      for (int j = 0; j < types.size(); j++) {
+        text.text((j > 0 ? " | " : "") + DebugJava.simpleClassName(types.get(j)));
+      }
+      text.text(" ");
+      if (i - 1 < vars.size()) {
+        // As in toJava: the types are written above, so the variable isn't written as a definition
+        VarExprent var = vars.get(i - 1);
+        try (var v = var.new DefinitionLocker()) {
+          text.expr(var, phase);
+        }
+      } else {
+        text.text("<novar>");
+      }
+      text.text(") {").nl();
+      text.stat(stats.get(i), phase, 1);
+    }
+    text.text("}").nl();
+  }
+
   @Override
   public TextBuffer toJava(int indent) {
     ValidationHelper.notNull(first);
@@ -236,7 +275,7 @@ public class CatchStatement extends Statement {
                                  DecompilerContext.getVarProcessor()));
     }
 
-    return cs;
+    return markCopy(cs);
   }
 
   public void getOffset(BitSet values) {

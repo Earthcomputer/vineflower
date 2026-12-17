@@ -120,6 +120,10 @@ public class VarProcessor {
     }
   }
 
+  public StructMethod getMethod() {
+    return method;
+  }
+
   public Set<Integer> getSyntheticSemaphores() {
     return syntheticSemaphores;
   }

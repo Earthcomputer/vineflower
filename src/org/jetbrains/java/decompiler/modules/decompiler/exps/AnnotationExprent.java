@@ -14,6 +14,10 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
 import java.util.Optional;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 public class AnnotationExprent extends Exprent {
   public enum Type {
@@ -46,7 +50,27 @@ public class AnnotationExprent extends Exprent {
       exps.add(v.copy());
     }
 
-    return new AnnotationExprent(className, parNames, exps);
+    return markCopy(new AnnotationExprent(className, parNames, exps));
+  }
+
+
+  @Override
+  public DebugText toDebugJava(DecompilePhase phase) {
+    DebugText text = DebugText.forExprent(this);
+    text.text("@").text(DebugJava.simpleClassName(className));
+    if (!parNames.isEmpty()) {
+      text.text("(");
+      List<DebugText> items = new ArrayList<>();
+      for (int i = 0; i < parNames.size(); i++) {
+        DebugText pair = DebugText.forOther("ann" + id + "/" + parNames.get(i), DebugText.NodeKind.OTHER, "AnnotationParameter");
+        pair.text(parNames.get(i)).text(" = ");
+        pair.expr(i < parValues.size() ? parValues.get(i) : null, phase);
+        items.add(pair);
+      }
+      text.list(items, ", ", "", false, 0);
+      text.text(")");
+    }
+    return text;
   }
 
   @Override

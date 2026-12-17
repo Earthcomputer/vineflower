@@ -39,6 +39,10 @@ import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
 import java.util.stream.Collectors;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 public class VarExprent extends Exprent implements Pattern {
   public static final int STACK_BASE = 10000;
@@ -115,7 +119,64 @@ public class VarExprent extends Exprent implements Pattern {
     var.setLVT(lvt);
     var.setEffectivelyFinal(isEffectivelyFinal);
     var.setCatchTempVar(isCatchTempVar);
-    return var;
+    return markCopy(var);
+  }
+
+
+  @Override
+  public DebugText toDebugJava(DecompilePhase phase) {
+    DebugText text = DebugText.forExprent(this);
+
+    if (classDef) {
+      text.text("class ").text(DebugJava.simpleClassName(varType == null ? null : varType.value)).text(" {...}");
+      text.inlay(InlayKind.META, "local class");
+      return text;
+    }
+
+    VarVersionPair pair = getVarVersionPair();
+    // The type of a variable version is stored in the var processor, falling back to the type stored in the exprent
+    VarType storedType = processor == null ? null : processor.getVarType(pair);
+    VarType type = storedType != null ? storedType : varType;
+    if (definition) {
+      if (phase.isAtLeast(DecompilePhase.POST_PROCESSING) && processor != null && processor.getVarFinal(pair) == FinalType.EXPLICIT_FINAL) {
+        text.text("final ");
+      }
+      text.text(isIntersectionType ? "var" : DebugJava.typeName(type)).text(" ");
+    }
+
+    String name = null;
+    if (processor != null) {
+      name = processor.getClashingName(pair);
+      if (name == null) {
+        name = processor.getVarName(pair);
+      }
+    }
+    if (name == null) {
+      name = "var" + index;
+    }
+    // Prefer the name from the local variable table. The name the decompiler uses becomes an inlay instead.
+    String lvtName = lvt == null ? null : lvt.getName();
+    if (lvtName != null && !lvtName.equals(name)) {
+      text.text(lvtName);
+      text.inlay(InlayKind.ID, name);
+    } else {
+      text.text(name);
+    }
+
+    if (version != 0) {
+      text.inlay(InlayKind.SSA, "v" + version);
+    }
+    if (!definition && (phase == DecompilePhase.EXPRESSION_BUILDING || phase == DecompilePhase.MAIN_LOOP)) {
+      text.inlay(InlayKind.TYPE, DebugJava.typeName(type));
+    }
+    text.inlayIf(stack, InlayKind.FLAG, "stack");
+    text.inlayIf(boundType != null, InlayKind.TYPE, "bound " + DebugJava.typeName(boundType));
+    text.inlayIf(isIntersectionType, InlayKind.FLAG, "intersection");
+    text.inlayIf(isCatchTempVar, InlayKind.FLAG, "catchTemp");
+    if (phase.isAtLeast(DecompilePhase.POST_PROCESSING)) {
+      text.inlayIf(isEffectivelyFinal, InlayKind.FLAG, "effectivelyFinal");
+    }
+    return text;
   }
 
   @Override

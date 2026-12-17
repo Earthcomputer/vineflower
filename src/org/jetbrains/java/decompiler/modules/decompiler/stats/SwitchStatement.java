@@ -17,6 +17,10 @@ import org.jetbrains.java.decompiler.util.TextBuffer;
 
 import java.util.*;
 import java.util.stream.Collectors;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 public class SwitchStatement extends Statement {
 
@@ -99,6 +103,79 @@ public class SwitchStatement extends Statement {
     }
 
     return null;
+  }
+
+
+  @Override
+  protected void appendDebugBody(DebugText text, DecompilePhase phase) {
+    Set<StatEdge> excluded = new HashSet<>();
+    for (List<StatEdge> edges : caseEdges) {
+      excluded.addAll(edges);
+    }
+    if (defaultEdge != null) {
+      excluded.add(defaultEdge);
+    }
+    // While statements are built, the head is only temporary (see BasicBlockStatement)
+    Exprent head = headexprent.isEmpty() || phase == DecompilePhase.STRUCTURING ? null : headexprent.get(0);
+    if (head == null) {
+      // The head decides where to go: it is written inside the parentheses, and edges into the switch point at the
+      // keyword. Its edges are shown on the cases they lead to.
+      DebugJava.label(text, this);
+      text.text("switch (");
+      DebugJava.headerInlays(text, this, phase);
+      text.nl();
+      text.stat(first, phase, 1, excluded);
+      text.text(") {").nl();
+    } else {
+      text.stat(first, phase, 0, excluded);
+      DebugJava.label(text, this);
+      text.expr(head, phase);
+      text.text(" {");
+      DebugJava.headerInlays(text, this, phase);
+      text.nl();
+    }
+
+    if (caseStatements.isEmpty()) {
+      text.stats(stats.subList(Math.min(1, stats.size()), stats.size()), phase, 1);
+    } else {
+      List<DebugText> cases = new ArrayList<>();
+      for (int i = 0; i < caseStatements.size(); i++) {
+        Statement stat = caseStatements.get(i);
+        List<StatEdge> edges = i < caseEdges.size() ? caseEdges.get(i) : List.of();
+        List<Exprent> values = i < caseValues.size() ? caseValues.get(i) : List.of();
+        Exprent guard = i < caseGuards.size() ? caseGuards.get(i) : null;
+
+        DebugText caseText = DebugText.forOther("s" + id + "/case" + (stat == null ? "null" + i : stat.id), DebugText.NodeKind.OTHER, "Case");
+        int labels = Math.max(edges.size(), values.size());
+        for (int j = 0; j < labels; j++) {
+          StatEdge edge = j < edges.size() ? edges.get(j) : null;
+          Exprent value = j < values.size() ? values.get(j) : null;
+          if (edge != null && edge == defaultEdge) {
+            caseText.text("default:");
+          } else {
+            caseText.text("case ");
+            if (value != null) {
+              caseText.expr(value, phase);
+            } else {
+              caseText.text("<null>");
+            }
+            if (guard != null) {
+              caseText.text(" when ").expr(guard, phase);
+            }
+            caseText.text(":");
+          }
+          if (edge != null && phase == DecompilePhase.STRUCTURING) {
+            caseText.inlay(InlayKind.FLOW, "→#" + edge.getDestination().id);
+          }
+          caseText.nl();
+        }
+        caseText.inlayIf(scopedCaseStatements.contains(stat), InlayKind.FLAG, "scoped");
+        caseText.stat(stat, phase, 1);
+        cases.add(caseText);
+      }
+      text.list(cases, "", "", false, 1);
+    }
+    text.text("}").nl();
   }
 
   @Override
@@ -309,7 +386,7 @@ public class SwitchStatement extends Statement {
 
   @Override
   public Statement getSimpleCopy() {
-    return new SwitchStatement();
+    return markCopy(new SwitchStatement());
   }
 
   @Override

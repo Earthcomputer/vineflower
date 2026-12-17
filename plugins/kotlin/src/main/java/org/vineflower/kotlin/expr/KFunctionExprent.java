@@ -360,6 +360,6 @@ public class KFunctionExprent extends FunctionExprent implements KExprent {
 
   @Override
   public Exprent copy() {
-    return new KFunctionExprent((FunctionExprent) super.copy(), kType, getExprType());
+    return markCopy(new KFunctionExprent((FunctionExprent) super.copy(), kType, getExprType()));
   }
 }

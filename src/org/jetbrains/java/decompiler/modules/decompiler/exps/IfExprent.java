@@ -15,6 +15,10 @@ import org.jetbrains.java.decompiler.util.TextBuffer;
 
 import java.util.BitSet;
 import java.util.List;
+import org.jetbrains.java.decompiler.util.debug.DebugJava;
+import org.jetbrains.java.decompiler.util.debug.DebugText;
+import org.jetbrains.java.decompiler.util.debug.DecompilePhase;
+import org.jetbrains.java.decompiler.util.debug.InlayKind;
 
 public class IfExprent extends Exprent {
   public enum Type {
@@ -78,13 +82,21 @@ public class IfExprent extends Exprent {
 
   @Override
   public Exprent copy() {
-    return new IfExprent(condition.copy(), bytecode);
+    return markCopy(new IfExprent(condition.copy(), bytecode));
   }
 
   @Override
   public List<Exprent> getAllExprents(List<Exprent> lst) {
     lst.add(condition);
     return lst;
+  }
+
+
+  @Override
+  public DebugText toDebugJava(DecompilePhase phase) {
+    DebugText text = DebugText.forExprent(this);
+    text.text("if (").expr(condition, phase).text(")");
+    return text;
   }
 
   @Override

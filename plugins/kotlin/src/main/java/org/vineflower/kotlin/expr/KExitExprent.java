@@ -46,6 +46,6 @@ public class KExitExprent extends ExitExprent implements KExprent {
 
   @Override
   public Exprent copy() {
-    return new KExitExprent((ExitExprent) super.copy());
+    return markCopy(new KExitExprent((ExitExprent) super.copy()));
   }
 }

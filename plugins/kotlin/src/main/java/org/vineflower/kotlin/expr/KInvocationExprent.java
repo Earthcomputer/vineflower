@@ -118,6 +118,6 @@ public class KInvocationExprent extends InvocationExprent implements KExprent {
 
   @Override
   public Exprent copy() {
-    return new KInvocationExprent(this);
+    return markCopy(new KInvocationExprent(this));
   }
 }

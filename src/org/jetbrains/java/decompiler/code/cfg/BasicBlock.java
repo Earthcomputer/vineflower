@@ -24,6 +24,8 @@ public class BasicBlock implements IGraphNode {
   // *****************************************************************************
 
   private InstructionSequence seq = new InstructionSequence();
+  // Whether the block was removed from its graph (only used to show it in the decompilation animation)
+  private boolean removedFromGraph = false;
 
   private final List<BasicBlock> preds = new ArrayList<>();
   private final List<BasicBlock> succs = new ArrayList<>();
@@ -217,5 +219,13 @@ public class BasicBlock implements IGraphNode {
       }
       int end = seq.getLastInstr().length;
       return end + instrOldOffsets.get(size() -1);
+  }
+
+  public boolean isRemovedFromGraph() {
+    return removedFromGraph;
+  }
+
+  public void setRemovedFromGraph(boolean removedFromGraph) {
+    this.removedFromGraph = removedFromGraph;
   }
 }
